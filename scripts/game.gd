@@ -11,6 +11,7 @@ var laps_label: Label
 var garage: Control
 var car_label: Label
 var lap_shown := 1
+var cam_lane := 0.0
 var banner: Label
 var overlay: Control
 const COLORS := [Color(0, 0, 0), Color(0.8, 0.02, 0.02), Color(0.02, 0.15, 0.8), Color(1.0, 0.65, 0.0), Color(0.02, 0.5, 0.12), Color(1.0, 0.22, 0.0), Color(0.35, 0.02, 0.6), Color(0.85, 0.87, 0.9)]
@@ -28,7 +29,7 @@ void fragment() {
     ROUGHNESS = 0.3;
 }
 """
-const MAX_KMH := 230.0
+const MAX_KMH := 400.0
 var speed := 0.0
 var distance := 0.0
 var lane := 0.0
@@ -349,13 +350,8 @@ func _build_hud() -> void:
     box.position = Vector2(70, 20)
     box.add_theme_constant_override("separation", 10)
     menu.add_child(box)
-    var logo := TextureRect.new()
-    logo.texture = load("res://assets/branding/fr_logo.png")
-    logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    logo.custom_minimum_size = Vector2(230, 150)
-    logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-    box.add_child(logo)
+    _title("FRAGA", 90, Color.WHITE, box)
+    _title("RACING", 90, Color(1.0, 0.12, 0.05), box)
     _title("ACELERE. DOMINE. VENÇA.", 22, Color(0.7, 0.76, 0.86), box)
     var row := HBoxContainer.new()
     row.add_theme_constant_override("separation", 18)
@@ -524,12 +520,6 @@ func _open_garage() -> void:
     box.position = Vector2(50, 40)
     box.add_theme_constant_override("separation", 18)
     garage.add_child(box)
-    var garage_logo := TextureRect.new()
-    garage_logo.texture = load("res://assets/branding/fr_logo.png")
-    garage_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    garage_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    garage_logo.custom_minimum_size = Vector2(150, 90)
-    box.add_child(garage_logo)
     _title("GARAGEM", 60, Color.WHITE, box)
     var row := HBoxContainer.new()
     box.add_child(row)
@@ -601,15 +591,19 @@ func _process(delta: float) -> void:
         var input := float(right) - float(left)
         steer = move_toward(steer, input, (3.0 if input != 0.0 else 5.0) * delta)
         if finished or brake:
-            speed = move_toward(speed, 0.0, 120.0 * delta)
+            speed = move_toward(speed, 0.0, 150.0 * delta)
         elif gas:
-            speed = move_toward(speed, MAX_KMH, lerpf(62.0, 22.0, speed / MAX_KMH) * delta)
+            var pull := 62.0 if speed < 120.0 else 36.0 if speed < 230.0 else 20.0 if speed < 320.0 else 12.0
+            speed = move_toward(speed, MAX_KMH, pull * delta)
         else:
             speed = move_toward(speed, 0.0, 28.0 * delta)
         v = speed / 3.6
         var bend := wrapf(_yaw(distance - 4.0) - _yaw(distance + 4.0), -PI, PI) / 8.0
-        var turn := steer * 1.8 * clampf(v / 10.0, 0.0, 1.0) * (1.0 - 0.45 * v / 64.0)
-        heading += (turn - bend * v * 0.55) * delta
+        var turn := steer * 1.8 * clampf(v / 10.0, 0.0, 1.0) * (1.0 - 0.45 * minf(v / 64.0, 1.2))
+        var wild := clampf((speed - 260.0) / 140.0, 0.0, 1.0)
+        var t := Time.get_ticks_msec() / 1000.0
+        heading += (turn * (1.0 + 0.5 * wild) - bend * v * 0.55) * delta
+        heading += (sin(t * 6.7) + sin(t * 11.3)) * 0.09 * wild * wild * delta
         if input == 0.0:
             heading = move_toward(heading, -bend * v * 0.25, 0.8 * delta)
         var limit := lerpf(0.65, 0.25, clampf(v / 64.0, 0.0, 1.0))
@@ -638,15 +632,24 @@ func _process(delta: float) -> void:
             _announce_lap("ÚLTIMA VOLTA!" if last else "VOLTA %d/%d" % [lap, total_laps], Color(1.0, 0.82, 0.15) if last else Color.WHITE)
     _place(car, distance, lane)
     car.rotation.y -= heading * 1.3
-    car.rotation.z = lerpf(car.rotation.z, steer * v / 64.0 * 0.07, 8.0 * delta)
+    car.rotation.z = lerpf(car.rotation.z, steer * minf(v / 64.0, 1.4) * 0.07, 8.0 * delta)
     _turn_wheels(v, delta)
     var target := _point(distance - 7.5, lane * 0.85, 2.9)
     var look := _point(distance + 8.0, lane * 0.7, 0.9)
     if (menu.visible or is_instance_valid(garage)) and not finished:
         target = _point(distance + 5.0, lane - 4.5, 1.7)
         look = _point(distance, lane - 2.2, 0.7)
-    camera.position = camera.position.lerp(target, 1.0 - exp(-12.0 * delta))
+    var fast := clampf((speed - 180.0) / 220.0, 0.0, 1.0)
+    if started and not menu.visible:
+        cam_lane = lerpf(cam_lane, lane, 1.0 - exp(-7.0 * delta))
+        camera.position = _point(distance - 7.5, cam_lane * 0.85, 2.9 - 0.5 * fast)
+        camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.035 * fast * fast
+    else:
+        camera.position = camera.position.lerp(target, 1.0 - exp(-12.0 * delta))
+    camera.fov = lerpf(camera.fov, 68.0 + 22.0 * fast, 4.0 * delta)
     camera.look_at(look)
+    speed_label.modulate = Color.WHITE.lerp(Color(1.0, 0.2, 0.1), clampf((speed - 260.0) / 100.0, 0.0, 1.0))
+    _move_remote_cars(delta)
     speed_label.text = "%d KM/H" % int(speed)
     time_label.text = "%02d:%05.2f" % [int(race_time / 60.0), fmod(race_time, 60.0)]
 
@@ -664,6 +667,16 @@ func _check_cars() -> void:
             _crash(0.55 if gap > 0.0 else 0.9)
             lane -= (1.0 if side > 0.0 else -1.0) * 0.8
 
+func _move_remote_cars(delta: float) -> void:
+    for id in remote_cars:
+        var data: Dictionary = NetworkManager.players.get(id, {})
+        var real := float(data.get("distance", 0.0))
+        var s_now: float = remote_cars[id].get_meta("s", real)
+        s_now += float(data.get("speed", 0.0)) / 3.6 * delta
+        s_now = real if absf(real - s_now) > 30.0 else lerpf(s_now, real, minf(8.0 * delta, 1.0))
+        remote_cars[id].set_meta("s", s_now)
+        _place(remote_cars[id], s_now, float(data.get("lane", 0.0)))
+
 func _sync_remote_cars(roster: Dictionary) -> void:
     for id in roster.keys():
         if int(id) == multiplayer.get_unique_id():
@@ -678,7 +691,6 @@ func _sync_remote_cars(roster: Dictionary) -> void:
             remote.set_meta("look", look)
             add_child(remote)
             remote_cars[id] = remote
-        _place(remote_cars[id], float(data.get("distance", 0.0)), float(data.get("lane", 0.0)))
     for id in remote_cars.keys():
         if not roster.has(id):
             remote_cars[id].queue_free()
