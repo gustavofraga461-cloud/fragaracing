@@ -51,6 +51,13 @@ func _build_ui() -> void:
     roster_label.text = "Aguardando jogadores..."
     roster_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
     col.add_child(roster_label)
+    var laps_button := Button.new()
+    laps_button.text = "VOLTAS: %d  (toque para mudar)" % NetworkManager.laps
+    laps_button.custom_minimum_size.y = 48
+    laps_button.pressed.connect(func():
+        NetworkManager.laps = NetworkManager.laps % 10 + 1
+        laps_button.text = "VOLTAS: %d  (toque para mudar)" % NetworkManager.laps)
+    col.add_child(laps_button)
     start_button = Button.new()
     start_button.text = "INICIAR CORRIDA"
     start_button.disabled = true

@@ -2,13 +2,14 @@ extends Node
 ## Client/server ENet manager. Server owns roster, race clock and authoritative race state.
 signal connection_changed(message: String)
 signal players_changed(players: Dictionary)
-signal race_started(server_start_msec: int)
+signal race_started(laps: int)
 signal race_finished(results: Array)
 
 const DEFAULT_PORT := 24560
 const MAX_CLIENTS := 8
 const TICK_RATE := 20.0
-const RACE_DISTANCE := 1800.0
+var laps := 3
+var track_len := 1500.0
 var peer: ENetMultiplayerPeer
 var is_server := false
 var player_name := "Piloto"
@@ -17,7 +18,6 @@ var race_live := false
 var server_clock := 0.0
 var server_mode := false
 var _tick_accum := 0.0
-var _inputs: Dictionary = {}
 
 func _ready() -> void:
     multiplayer.peer_connected.connect(_on_peer_connected)
@@ -35,9 +35,6 @@ func _process(delta: float) -> void:
     _tick_accum += delta
     if _tick_accum >= 1.0 / TICK_RATE:
         _tick_accum = 0.0
-        for id in _inputs:
-            var i: Array = _inputs[id]
-            _server_apply_drive(id, i[0], i[1], i[2])
         _server_broadcast_state()
 
 func start_dedicated_server(port: int = DEFAULT_PORT) -> Error:
@@ -157,50 +154,39 @@ func _server_start_race() -> void:
         return
     race_live = true
     server_clock = 0.0
-    _inputs.clear()
     for id in players:
         players[id]["distance"] = 0.0
         players[id]["finished"] = false
         players[id]["finish_time"] = 0.0
-    _rpc_race_start.rpc(Time.get_ticks_msec())
-    race_started.emit(Time.get_ticks_msec())
+    _rpc_race_start.rpc(laps)
 
 @rpc("authority", "call_local", "reliable")
-func _rpc_race_start(start_msec: int) -> void:
+func _rpc_race_start(lap_count: int) -> void:
+    laps = lap_count
     race_live = true
-    race_started.emit(start_msec)
+    race_started.emit(lap_count)
 
-## Clients send inputs, not final positions. Server advances distance from validated throttle/speed.
-func submit_drive(throttle: float, brake: float, steer: float) -> void:
+## Cada celular calcula o próprio carro e envia a posição (bom para jogo local entre amigos).
+func submit_state(distance: float, lane: float, speed: float) -> void:
     if multiplayer.multiplayer_peer == null or not race_live:
         return
-    var t := clampf(throttle, 0.0, 1.0)
-    var b := clampf(brake, 0.0, 1.0)
-    var s := clampf(steer, -1.0, 1.0)
     if is_server:
-        _inputs[1] = [t, b, s]
+        _apply_state(1, distance, lane, speed)
     else:
-        _rpc_submit_drive.rpc_id(1, t, b, s)
+        _rpc_submit_state.rpc_id(1, distance, lane, speed)
 
-@rpc("any_peer", "unreliable")
-func _rpc_submit_drive(throttle: float, brake: float, steer: float) -> void:
-    if not is_server or not race_live:
-        return
-    var sender := multiplayer.get_remote_sender_id()
-    _inputs[sender] = [clampf(throttle,0,1), clampf(brake,0,1), clampf(steer,-1,1)]
+@rpc("any_peer", "unreliable_ordered")
+func _rpc_submit_state(distance: float, lane: float, speed: float) -> void:
+    if is_server and race_live:
+        _apply_state(multiplayer.get_remote_sender_id(), distance, lane, speed)
 
-func _server_apply_drive(id: int, throttle: float, brake: float, steer: float) -> void:
+func _apply_state(id: int, distance: float, lane: float, speed: float) -> void:
     if not players.has(id) or players[id]["finished"]:
         return
-    var dt := 1.0 / TICK_RATE
-    var speed := float(players[id]["speed"])
-    speed = move_toward(speed, 230.0 * throttle, 85.0 * dt) if throttle > 0.05 else move_toward(speed, 0.0, (150.0 if brake > 0.05 else 22.0) * dt)
-    if brake > 0.05:
-        speed = move_toward(speed, 0.0, 120.0 * brake * dt)
-    players[id]["speed"] = clampf(speed, 0.0, 230.0)
-    players[id]["lane"] = clampf(float(players[id]["lane"]) + steer * speed / 230.0 * 5.0 * dt, -4.5, 4.5)
-    players[id]["distance"] = float(players[id]["distance"]) + speed / 3.6 * dt
-    if float(players[id]["distance"]) >= RACE_DISTANCE:
+    players[id]["distance"] = distance
+    players[id]["lane"] = lane
+    players[id]["speed"] = speed
+    if distance >= laps * track_len:
         players[id]["finished"] = true
         players[id]["finish_time"] = server_clock
     _recalculate_positions()
