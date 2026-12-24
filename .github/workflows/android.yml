@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   build:
-    name: Build Android and Linux Server
     runs-on: ubuntu-22.04
 
     steps:
@@ -23,19 +22,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Verify Java
-        run: java -version
-
       - name: Install Android SDK
         uses: android-actions/setup-android@v4
 
       - name: Install Android packages
         run: |
           yes | sdkmanager --licenses
-          sdkmanager \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install Godot and export templates
         uses: chickensoft-games/setup-godot@v2
@@ -44,15 +37,30 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Verify tools
+      - name: Create Android debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+
+      - name: Verify environment
         run: |
           java -version
           godot --version
           sdkmanager --version
 
       - name: Import project
-        run: |
-          godot --headless --editor --path . --quit
+        run: godot --headless --editor --path . --quit
 
       - name: Export Android APK
         run: |
@@ -70,6 +78,7 @@ jobs:
         with:
           name: FRAGA-RACING-Android-APK
           path: build/FragaRacing.apk
+          if-no-files-found: error
 
       - name: Upload Linux server
         uses: actions/upload-artifact@v4
@@ -78,3 +87,4 @@ jobs:
           path: |
             build/FragaRacingServer.x86_64
             build/FragaRacingServer.pck
+          if-no-files-found: error
