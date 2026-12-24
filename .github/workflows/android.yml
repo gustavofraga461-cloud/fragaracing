@@ -18,7 +18,9 @@ jobs:
           use-dotnet: false
 
       - name: Install Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ""
 
       - name: Install Android packages
         run: |
