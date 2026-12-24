@@ -1,43 +1,69 @@
-name: Build FRAGA RACING (Android + Dedicated Server)
+name: Build FRAGA RACING
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build Android and Linux Server
     runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Install Godot
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify Java
+        run: java -version
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Install Godot and export templates
         uses: chickensoft-games/setup-godot@v2
         with:
           version: 4.4.1
           use-dotnet: false
+          include-templates: true
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: ""
-
-      - name: Install Android packages
+      - name: Verify tools
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          java -version
+          godot --version
+          sdkmanager --version
 
       - name: Import project
-        run: godot --headless --editor --path . --quit
+        run: |
+          godot --headless --editor --path . --quit
 
       - name: Export Android APK
         run: |
           mkdir -p build
           godot --headless --path . --export-debug "Android" build/FragaRacing.apk
+          test -s build/FragaRacing.apk
 
       - name: Export Linux dedicated server
         run: |
           godot --headless --path . --export-release "Linux Dedicated Server" build/FragaRacingServer.x86_64
+          test -s build/FragaRacingServer.x86_64
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
@@ -45,7 +71,7 @@ jobs:
           name: FRAGA-RACING-Android-APK
           path: build/FragaRacing.apk
 
-      - name: Upload dedicated server
+      - name: Upload Linux server
         uses: actions/upload-artifact@v4
         with:
           name: FRAGA-RACING-Linux-Server
