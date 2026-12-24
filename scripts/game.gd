@@ -12,6 +12,14 @@ var garage: Control
 var car_label: Label
 var lap_shown := 1
 var cam_lane := 0.0
+var bots: Array = []
+var nitro := 1.0
+var boosting := false
+var drifting := false
+var nitro_label: Label
+var warn_label: Label
+var pos_label: Label
+const CIRCUIT := [[250, -80], [250, 40], [250, 150], [220, 230], [140, 240], [100, 170], [40, 125], [-30, 170], [-80, 250], [-180, 250], [-250, 180], [-230, 90], [-135, 60], [-125, -10], [-230, -60], [-260, -150], [-190, -240], [-60, -225], [0, -135], [75, -125], [135, -230], [220, -220]]
 var banner: Label
 var overlay: Control
 const COLORS := [Color(0, 0, 0), Color(0.8, 0.02, 0.02), Color(0.02, 0.15, 0.8), Color(1.0, 0.65, 0.0), Color(0.02, 0.5, 0.12), Color(1.0, 0.22, 0.0), Color(0.35, 0.02, 0.6), Color(0.85, 0.87, 0.9)]
@@ -50,6 +58,8 @@ var touches: Dictionary = {}
 var remote_cars: Dictionary = {}
 
 func _ready() -> void:
+    Engine.max_fps = 60
+    get_viewport().scaling_3d_scale = 0.8
     _build_track()
     _build_world()
     _build_hud()
@@ -61,7 +71,7 @@ func _ready() -> void:
     add_child(car)
     camera = Camera3D.new()
     camera.fov = 68.0
-    camera.far = 900.0
+    camera.far = 1300.0
     add_child(camera)
     camera.current = true
     _setup_wheels()
@@ -72,10 +82,13 @@ func _ready() -> void:
     NetworkManager.race_started.connect(_on_net_start)
 
 func _build_track() -> void:
-    for i in 181:
-        var a := TAU * float(i % 180) / 180.0
-        var r := 230.0 * (1.0 + 0.2 * sin(2.0 * a) + 0.11 * cos(3.0 * a))
-        track.add_point(Vector3(cos(a) * r, 0, sin(a) * r))
+    var n := CIRCUIT.size()
+    for i in n + 1:
+        var a: Array = CIRCUIT[posmod(i - 1, n)]
+        var b: Array = CIRCUIT[i % n]
+        var c: Array = CIRCUIT[(i + 1) % n]
+        var handle := Vector3(c[0] - a[0], 0, c[1] - a[1]) / 6.0
+        track.add_point(Vector3(b[0], 0, b[1]), -handle, handle)
     LAP = track.get_baked_length()
 
 func _at(s: float) -> Vector3:
@@ -136,26 +149,29 @@ func _scatter(mesh: Mesh, mat: Material, list: Array) -> void:
 func _build_world() -> void:
     var env := Environment.new()
     var sky_mat := ProceduralSkyMaterial.new()
-    sky_mat.sky_top_color = Color(0.12, 0.25, 0.5)
-    sky_mat.sky_horizon_color = Color(0.95, 0.65, 0.45)
-    sky_mat.ground_horizon_color = Color(0.6, 0.45, 0.38)
+    sky_mat.sky_top_color = Color(0.1, 0.36, 0.8)
+    sky_mat.sky_horizon_color = Color(0.72, 0.84, 0.95)
+    sky_mat.ground_horizon_color = Color(0.5, 0.6, 0.55)
     env.background_mode = Environment.BG_SKY
     env.sky = Sky.new()
     env.sky.sky_material = sky_mat
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+    env.ambient_light_energy = 1.25
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     env.fog_enabled = true
-    env.fog_light_color = Color(0.75, 0.55, 0.45)
-    env.fog_density = 0.0028
+    env.fog_light_color = Color(0.68, 0.79, 0.92)
+    env.fog_density = 0.0014
     env.fog_sky_affect = 0.1
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
     var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-28, -40, 0)
-    sun.light_color = Color(1.0, 0.86, 0.68)
+    sun.rotation_degrees = Vector3(-48, -30, 0)
+    sun.light_color = Color(1.0, 0.95, 0.86)
     sun.light_energy = 1.4
     sun.shadow_enabled = true
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+    sun.directional_shadow_max_distance = 55.0
     add_child(sun)
 
     var ground := MeshInstance3D.new()
@@ -163,7 +179,7 @@ func _build_world() -> void:
     plane.size = Vector2(1400, 1400)
     ground.mesh = plane
     ground.position = Vector3(0, -0.1, 0)
-    ground.material_override = _mat(Color(0.09, 0.15, 0.06), 0.0, 1.0)
+    ground.material_override = _grass()
     add_child(ground)
 
     var asphalt := Color(0.045, 0.047, 0.052)
@@ -184,6 +200,8 @@ func _build_world() -> void:
         var side := 1.0 if i % 2 == 0 else -1.0
         var k := rng.randf_range(0.7, 1.5)
         var p := _point(s, side * rng.randf_range(13.0, 45.0), 0.0)
+        if _near_road(p, 12.0):
+            continue
         var basis := Basis.IDENTITY.scaled(Vector3(k, k, k))
         trunks.append(Transform3D(basis, p + Vector3(0, 0.8 * k, 0)))
         crowns.append(Transform3D(basis, p + Vector3(0, 3.6 * k, 0)))
@@ -197,7 +215,14 @@ func _build_world() -> void:
     crown.height = 4.6
     crown.radial_segments = 9
     _scatter(trunk, _mat(Color(0.12, 0.07, 0.04)), trunks)
-    _scatter(crown, _mat(Color(0.03, 0.11, 0.06), 0.0, 1.0), crowns)
+    var ball := SphereMesh.new()
+    ball.radius = 1.6
+    ball.height = 3.4
+    ball.radial_segments = 8
+    ball.rings = 4
+    _scatter(crown, _mat(Color(0.03, 0.16, 0.07), 0.0, 1.0), crowns.slice(0, crowns.size() / 2))
+    _scatter(ball, _mat(Color(0.12, 0.28, 0.05), 0.0, 1.0), crowns.slice(crowns.size() / 2))
+    _decorate(rng)
 
     var dark := _mat(Color(0.02, 0.02, 0.02))
     var light := _mat(Color(0.95, 0.95, 0.95))
@@ -224,6 +249,80 @@ func _build_world() -> void:
             _box(arch, Vector3(i * 0.5 - 8.25, 6.2, 0), Vector3(0.5, 0.4, 0.3), dark if i % 2 == 0 else light)
         for x in [-8.3, 8.3]:
             _box(arch, Vector3(x, 2.8, 0), Vector3(0.4, 5.6, 0.4), _mat(Color(0.1, 0.1, 0.12), 0.7, 0.4))
+
+func _grass() -> StandardMaterial3D:
+    var noise := FastNoiseLite.new()
+    noise.frequency = 0.02
+    var ramp := Gradient.new()
+    ramp.set_color(0, Color(0.14, 0.27, 0.07))
+    ramp.set_color(1, Color(0.3, 0.45, 0.13))
+    var tex := NoiseTexture2D.new()
+    tex.width = 256
+    tex.height = 256
+    tex.seamless = true
+    tex.noise = noise
+    tex.color_ramp = ramp
+    var m := _mat(Color.WHITE, 0.0, 1.0)
+    m.albedo_texture = tex
+    m.uv1_scale = Vector3(14, 14, 1)
+    return m
+
+func _near_road(p: Vector3, dist: float) -> bool:
+    var s := 0.0
+    while s < LAP:
+        if _at(s).distance_squared_to(Vector3(p.x, 0, p.z)) < dist * dist:
+            return true
+        s += 6.0
+    return false
+
+func _decorate(rng: RandomNumberGenerator) -> void:
+    var hills: Array = []
+    for i in 36:
+        var a := TAU * i / 36.0
+        var size := Vector3(rng.randf_range(0.8, 1.5), rng.randf_range(0.6, 1.6), rng.randf_range(0.8, 1.5))
+        hills.append(Transform3D(Basis.IDENTITY.scaled(size), Vector3(cos(a) * 540.0, 35.0 * size.y - 3.0, sin(a) * 540.0)))
+    var hill := CylinderMesh.new()
+    hill.top_radius = 0.0
+    hill.bottom_radius = 75.0
+    hill.height = 70.0
+    hill.radial_segments = 7
+    _scatter(hill, _mat(Color(0.16, 0.24, 0.34), 0.0, 1.0), hills)
+    var poles: Array = []
+    var lamps: Array = []
+    var s := 30.0
+    while s < LAP:
+        var p := _point(s, 11.0, 0.0)
+        if not _near_road(p, 9.5):
+            poles.append(Transform3D(Basis.IDENTITY, p + Vector3(0, 3.0, 0)))
+            lamps.append(Transform3D(Basis.IDENTITY, p + Vector3(0, 6.1, 0)))
+        s += 28.0
+    var pole := BoxMesh.new()
+    pole.size = Vector3(0.18, 6.0, 0.18)
+    var lamp := BoxMesh.new()
+    lamp.size = Vector3(0.9, 0.3, 0.5)
+    _scatter(pole, _mat(Color(0.2, 0.22, 0.25), 0.6, 0.4), poles)
+    _scatter(lamp, _mat(Color(1.0, 0.9, 0.6)), lamps)
+    # arquibancadas e torcida na reta de largada
+    var crowd: Array = [[], [], []]
+    for side in [-1.0, 1.0]:
+        for k in 5:
+            var stand := Node3D.new()
+            add_child(stand)
+            var at := -40.0 + k * 22.0
+            stand.position = _point(at, side * 15.0, 0.0)
+            stand.rotation.y = _yaw(at)
+            for step in 4:
+                _box(stand, Vector3(side * step * 1.4, 0.6 + step * 0.5, 0), Vector3(1.4, 1.2 + step, 20), _mat(Color(0.45, 0.47, 0.52)))
+            _box(stand, Vector3(side * 2.5, 7.0, 0), Vector3(7, 0.25, 21), _mat(Color(0.75, 0.05, 0.04)))
+            for i in 60:
+                var step := i % 4
+                var local := Vector3(side * step * 1.4, 1.5 + step, rng.randf_range(-9.5, 9.5))
+                crowd[rng.randi() % 3].append(Transform3D(Basis.IDENTITY, stand.transform * local))
+    var person := BoxMesh.new()
+    person.size = Vector3(0.45, 0.8, 0.45)
+    var shirts := [Color(0.9, 0.1, 0.08), Color(0.1, 0.35, 0.9), Color(1.0, 0.75, 0.05)]
+    for i in 3:
+        _scatter(person, _mat(shirts[i]), crowd[i])
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
     var mi := MeshInstance3D.new()
@@ -330,6 +429,11 @@ func _build_hud() -> void:
     time_label = _label("00:00.00", 28, Vector2(38, 82))
     status_label = _label("FRAGA RACING", 26, Vector2(v.x / 2.0 - 150, 24))
     laps_label = _label("", 30, Vector2(v.x - 260, 24))
+    nitro_label = _label("", 26, Vector2(38, 122))
+    pos_label = _label("", 30, Vector2(v.x - 260, 68))
+    warn_label = _label("", 40, Vector2(v.x / 2.0 - 160, 86))
+    warn_label.add_theme_color_override("font_color", Color(1.0, 0.75, 0.1))
+    _pad("nitro", "NITRO", Rect2(v.x - 420, v.y - 360, 160, 150))
     _pad("left", "◀", Rect2(40, v.y - 210, 180, 170))
     _pad("right", "▶", Rect2(250, v.y - 210, 180, 170))
     _pad("brake", "FREIO", Rect2(v.x - 420, v.y - 190, 160, 150))
@@ -422,7 +526,10 @@ func _start_race() -> void:
     lap_shown = 1
     var ids: Array = NetworkManager.players.keys()
     ids.sort()
-    var slot := maxi(ids.find(multiplayer.get_unique_id()), 0) if ids.size() > 1 else 0
+    var solo := ids.size() < 2
+    var slot := 4 if solo else maxi(ids.find(multiplayer.get_unique_id()), 0)
+    _spawn_bots(4 if solo else 0)
+    nitro = 1.0
     lane = -3.0 if slot % 2 == 0 else 3.0
     distance = -6.0 - 7.0 * floorf(slot / 2.0)
     status_label.text = "FRAGA RACING"
@@ -433,11 +540,44 @@ func _start_race() -> void:
         p.show()
     _announce_lap("%d VOLTA%s  •  VAI!" % [total_laps, "S" if total_laps > 1 else ""], Color.WHITE)
 
+func _spawn_bots(count: int) -> void:
+    for bot in bots:
+        bot["node"].queue_free()
+    bots.clear()
+    for i in count:
+        var node := _build_car((NetworkManager.car_id + i + 1) % NetworkManager.CARS.size(), 1 + (i + NetworkManager.color_id) % 7)
+        add_child(node)
+        bots.append({"node": node, "distance": -6.0 - 7.0 * floorf(i / 2.0), "lane": -3.0 if i % 2 == 0 else 3.0, "speed": 0.0, "top": 265.0 + i * 24.0})
+        _place(node, bots[i]["distance"], bots[i]["lane"])
+
+func _bend(s: float) -> float:
+    return wrapf(_yaw(s - 4.0) - _yaw(s + 4.0), -PI, PI) / 8.0
+
+func _drive_bots(delta: float) -> void:
+    for i in bots.size():
+        var bot: Dictionary = bots[i]
+        var d: float = bot["distance"]
+        var sharp := maxf(absf(_bend(d + 10.0)), absf(_bend(d + 45.0)))
+        var goal: float = minf(bot["top"], sqrt(30.0 / maxf(sharp, 0.0005)) * 3.6)
+        if d < distance - 60.0:
+            goal += 35.0
+        bot["speed"] = move_toward(bot["speed"], goal, (45.0 if goal > bot["speed"] else 130.0) * delta)
+        bot["distance"] = d + bot["speed"] / 3.6 * delta
+        bot["lane"] = move_toward(bot["lane"], sin(d / 70.0 + i * 1.7) * 5.0, 2.0 * delta)
+        _place(bot["node"], bot["distance"], bot["lane"])
+
+func _place_now() -> int:
+    var place := 1
+    for bot in bots:
+        if bot["distance"] > distance:
+            place += 1
+    return place
+
 func _announce_lap(text_value: String, color: Color) -> void:
     if is_instance_valid(banner):
         banner.queue_free()
     var v := get_viewport().get_visible_rect().size
-    banner = _label(text_value, 72, Vector2(0, v.y * 0.2))
+    banner = _label(text_value, 72, Vector2(0, v.y * 0.4))
     banner.size = Vector2(v.x, 110)
     banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     banner.add_theme_color_override("font_color", color)
@@ -454,11 +594,12 @@ func _announce_lap(text_value: String, color: Color) -> void:
 func _finish() -> void:
     finished = true
     var total := race_time
+    var my_place := _place_now()
     await get_tree().create_timer(0.6).timeout
     if not finished:
         return
     var me: Dictionary = NetworkManager.players.get(multiplayer.get_unique_id(), {}) if NetworkManager.players.size() > 1 else {}
-    var place := int(me.get("position", 1))
+    var place := int(me.get("position", 1)) if bots.is_empty() else my_place
     var v := get_viewport().get_visible_rect().size
     overlay = Control.new()
     overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -575,6 +716,7 @@ func _on_net_start(laps: int) -> void:
 
 func _open_multiplayer() -> void:
     NetworkManager.laps = total_laps
+    _spawn_bots(0)
     menu.hide()
     lobby = Control.new()
     lobby.set_script(load("res://scripts/multiplayer_lobby.gd"))
@@ -590,7 +732,18 @@ func _process(delta: float) -> void:
     if started:
         var input := float(right) - float(left)
         steer = move_toward(steer, input, (3.0 if input != 0.0 else 5.0) * delta)
-        if finished or brake:
+        drifting = brake and absf(steer) > 0.3 and speed > 110.0 and not finished
+        boosting = _held("nitro") and nitro > 0.0 and not finished
+        if boosting:
+            nitro = maxf(nitro - delta / 3.0, 0.0)
+            speed = move_toward(speed, MAX_KMH, 75.0 * delta)
+        else:
+            nitro = minf(nitro + delta / (4.0 if drifting else 14.0), 1.0)
+        if boosting:
+            pass
+        elif drifting:
+            speed = move_toward(speed, 90.0, 45.0 * delta)
+        elif finished or brake:
             speed = move_toward(speed, 0.0, 150.0 * delta)
         elif gas:
             var pull := 62.0 if speed < 120.0 else 36.0 if speed < 230.0 else 20.0 if speed < 320.0 else 12.0
@@ -602,11 +755,11 @@ func _process(delta: float) -> void:
         var turn := steer * 1.8 * clampf(v / 10.0, 0.0, 1.0) * (1.0 - 0.45 * minf(v / 64.0, 1.2))
         var wild := clampf((speed - 260.0) / 140.0, 0.0, 1.0)
         var t := Time.get_ticks_msec() / 1000.0
-        heading += (turn * (1.0 + 0.5 * wild) - bend * v * 0.55) * delta
+        heading += (turn * (1.0 + 0.5 * wild + (1.0 if drifting else 0.0)) - bend * v * 0.55) * delta
         heading += (sin(t * 6.7) + sin(t * 11.3)) * 0.09 * wild * wild * delta
         if input == 0.0:
             heading = move_toward(heading, -bend * v * 0.25, 0.8 * delta)
-        var limit := lerpf(0.65, 0.25, clampf(v / 64.0, 0.0, 1.0))
+        var limit := 0.75 if drifting else lerpf(0.65, 0.25, clampf(v / 64.0, 0.0, 1.0))
         heading = clampf(heading, -limit, limit)
         if v < 6.0 and input == 0.0:
             heading = move_toward(heading, 0.0, 3.0 * delta)
@@ -618,7 +771,12 @@ func _process(delta: float) -> void:
             if hit_wait <= 0.0:
                 _crash(0.6)
             heading = -signf(lane) * 0.08
+        _drive_bots(delta)
         _check_cars()
+        var ahead := wrapf(_yaw(distance + 25.0) - _yaw(distance + 25.0 + speed * 0.3), -PI, PI)
+        warn_label.text = ("CURVA À DIREITA ▶▶" if ahead > 0.0 else "◀◀ CURVA À ESQUERDA") if absf(ahead) > 0.8 and speed > 170.0 else ""
+        nitro_label.text = "NITRO %d%%" % int(nitro * 100.0)
+        pos_label.text = "POSIÇÃO %d/%d" % [_place_now(), bots.size() + 1] if not bots.is_empty() else ""
         NetworkManager.submit_state(distance, lane, speed)
         if not finished:
             race_time += delta
@@ -631,7 +789,7 @@ func _process(delta: float) -> void:
             var last := lap == total_laps
             _announce_lap("ÚLTIMA VOLTA!" if last else "VOLTA %d/%d" % [lap, total_laps], Color(1.0, 0.82, 0.15) if last else Color.WHITE)
     _place(car, distance, lane)
-    car.rotation.y -= heading * 1.3
+    car.rotation.y -= heading * 1.3 + (steer * 0.35 if drifting else 0.0)
     car.rotation.z = lerpf(car.rotation.z, steer * minf(v / 64.0, 1.4) * 0.07, 8.0 * delta)
     _turn_wheels(v, delta)
     var target := _point(distance - 7.5, lane * 0.85, 2.9)
@@ -639,10 +797,10 @@ func _process(delta: float) -> void:
     if (menu.visible or is_instance_valid(garage)) and not finished:
         target = _point(distance + 5.0, lane - 4.5, 1.7)
         look = _point(distance, lane - 2.2, 0.7)
-    var fast := clampf((speed - 180.0) / 220.0, 0.0, 1.0)
+    var fast := clampf((speed - 180.0) / 220.0 + (0.35 if boosting else 0.0), 0.0, 1.0)
     if started and not menu.visible:
         cam_lane = lerpf(cam_lane, lane, 1.0 - exp(-7.0 * delta))
-        camera.position = _point(distance - 7.5, cam_lane * 0.85, 2.9 - 0.5 * fast)
+        camera.position = _point(distance - 5.8, cam_lane * 0.9, 2.4 - 0.35 * fast)
         camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.035 * fast * fast
     else:
         camera.position = camera.position.lerp(target, 1.0 - exp(-12.0 * delta))
@@ -659,12 +817,14 @@ func _crash(keep: float) -> void:
     Input.vibrate_handheld(120)
 
 func _check_cars() -> void:
+    var others: Array = bots.duplicate()
     for id in remote_cars:
-        var data: Dictionary = NetworkManager.players.get(id, {})
+        others.append(NetworkManager.players.get(id, {}))
+    for data in others:
         var gap := wrapf(float(data.get("distance", 0.0)) - distance, -LAP / 2.0, LAP / 2.0)
         var side := float(data.get("lane", 0.0)) - lane
         if absf(gap) < 4.3 and absf(side) < 1.9 and hit_wait <= 0.0:
-            _crash(0.55 if gap > 0.0 else 0.9)
+            _crash(0.6 if gap > 0.0 else 0.92)
             lane -= (1.0 if side > 0.0 else -1.0) * 0.8
 
 func _move_remote_cars(delta: float) -> void:
