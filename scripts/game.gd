@@ -1,6 +1,6 @@
 extends Node3D
 
-const TRACK_LENGTH := 420.0
+const TRACK_LENGTH := 1800.0
 const ROAD_WIDTH := 13.0
 var speed := 0.0
 var distance := 0.0
@@ -13,6 +13,7 @@ var touch_right := false
 var touch_gas := false
 var touch_brake := false
 var car: Node3D
+var scenery: Array[Node3D] = []
 var camera: Camera3D
 var hud: CanvasLayer
 var speed_label: Label
@@ -35,6 +36,7 @@ func _build_world() -> void:
     var env := Environment.new()
     env.background_mode = Environment.BG_SKY
     env.sky = Sky.new()
+    env.sky.sky_material = ProceduralSkyMaterial.new()
     env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
     env.ambient_light_color = Color(0.55, 0.62, 0.72)
     env.ambient_light_energy = 0.65
@@ -53,18 +55,21 @@ func _build_world() -> void:
     for x in [-ROAD_WIDTH / 2.0 - 0.35, ROAD_WIDTH / 2.0 + 0.35]:
         _make_box("Edge line", Vector3(x, 0.015, -210), Vector3(0.16, 0.035, 430), Color(0.95, 0.95, 0.88))
     for z in range(-410, 10, 12):
-        _make_box("Lane dash", Vector3(0, 0.025, z), Vector3(0.18, 0.035, 5.5), Color(0.92, 0.82, 0.35))
+        scenery.append(_make_box("Lane dash", Vector3(0, 0.025, z), Vector3(0.18, 0.035, 5.5), Color(0.92, 0.82, 0.35)))
     # Simple roadside scenery and track markers.
     for i in range(34):
         var z := -i * 12.0 - 8.0
         for side in [-1.0, 1.0]:
-            var px := side * (10.0 + float(i % 3) * 1.2)
+            var px: float = side * (10.0 + float(i % 3) * 1.2)
             var trunk := _make_box("Tree trunk", Vector3(px, 1.0, z), Vector3(0.55, 2.0, 0.55), Color(0.22, 0.12, 0.07))
             var crown := _make_sphere("Tree crown", Vector3(px, 2.65, z), Vector3(2.3, 2.8, 2.3), Color(0.08, 0.32 + float(i % 3) * 0.04, 0.16))
+            scenery.append(trunk)
+            scenery.append(crown)
     # Start/finish gantry
-    _make_box("Start gantry", Vector3(0, 5.0, -15), Vector3(14.5, 0.45, 0.6), Color(0.95, 0.19, 0.08))
-    _make_box("Gantry left", Vector3(-6.8, 2.5, -15), Vector3(0.45, 5.0, 0.6), Color(0.16, 0.18, 0.23))
-    _make_box("Gantry right", Vector3(6.8, 2.5, -15), Vector3(0.45, 5.0, 0.6), Color(0.16, 0.18, 0.23))
+    var start_gantry := _make_box("Start gantry", Vector3(0, 5.0, -15), Vector3(14.5, 0.45, 0.6), Color(0.95, 0.19, 0.08))
+    var gantry_left := _make_box("Gantry left", Vector3(-6.8, 2.5, -15), Vector3(0.45, 5.0, 0.6), Color(0.16, 0.18, 0.23))
+    var gantry_right := _make_box("Gantry right", Vector3(6.8, 2.5, -15), Vector3(0.45, 5.0, 0.6), Color(0.16, 0.18, 0.23))
+    scenery.append_array([start_gantry, gantry_left, gantry_right])
 
     car = _build_car()
     add_child(car)
@@ -168,14 +173,14 @@ func _build_hud() -> void:
     right_button = _button("▶", Vector2(124, -112), Vector2(86, 78), root, "right")
     brake_button = _button("FREIO", Vector2(-202, -112), Vector2(88, 78), root, "brake")
     gas_button = _button("ACELERAR", Vector2(-104, -112), Vector2(104, 78), root, "gas")
-    left_button.anchor_top = 1.0
-    left_button.anchor_bottom = 1.0
-    right_button.anchor_top = 1.0
-    right_button.anchor_bottom = 1.0
-    brake_button.anchor_left = 1.0
-    brake_button.anchor_right = 1.0
-    gas_button.anchor_left = 1.0
-    gas_button.anchor_right = 1.0
+    for b in [left_button, right_button]:
+        b.set_anchor(SIDE_TOP, 1.0, true)
+        b.set_anchor(SIDE_BOTTOM, 1.0, true)
+    for b in [brake_button, gas_button]:
+        b.set_anchor(SIDE_LEFT, 1.0, true)
+        b.set_anchor(SIDE_RIGHT, 1.0, true)
+        b.set_anchor(SIDE_TOP, 1.0, true)
+        b.set_anchor(SIDE_BOTTOM, 1.0, true)
 
 func _label(text_value: String, size: int) -> Label:
     var l := Label.new()
@@ -218,8 +223,7 @@ func _set_action(action: String, value: bool) -> void:
 
 func _show_start() -> void:
     start_panel = PanelContainer.new()
-    start_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-    start_panel.position = Vector2(-235, -145)
+    start_panel.position = (get_viewport().get_visible_rect().size - Vector2(470, 290)) / 2.0
     start_panel.size = Vector2(470, 290)
     var style := StyleBoxFlat.new()
     style.bg_color = Color(0.025, 0.04, 0.065, 0.96)
@@ -298,8 +302,7 @@ func _process(delta: float) -> void:
     car.rotation.y = -steering * 0.18
     distance += speed / 3.6 * delta
     # Move the scenery/road relative to the car to simulate forward travel.
-    for node in get_children():
-        if node is MeshInstance3D and node.name not in ["PlayerCar"]:
+    for node in scenery:
             node.position.z += speed / 3.6 * delta
             if node.position.z > 12:
                 node.position.z -= 420

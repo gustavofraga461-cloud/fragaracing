@@ -16,8 +16,7 @@ func _ready() -> void:
 
 func _build_ui() -> void:
     var panel := PanelContainer.new()
-    panel.set_anchors_preset(Control.PRESET_CENTER)
-    panel.position = Vector2(-260, -230)
+    panel.position = (get_viewport_rect().size - Vector2(520, 460)) / 2.0
     panel.size = Vector2(520, 460)
     add_child(panel)
     var col := VBoxContainer.new()

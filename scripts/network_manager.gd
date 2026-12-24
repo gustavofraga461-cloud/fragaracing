@@ -17,6 +17,7 @@ var race_live := false
 var server_clock := 0.0
 var server_mode := false
 var _tick_accum := 0.0
+var _inputs: Dictionary = {}
 
 func _ready() -> void:
     multiplayer.peer_connected.connect(_on_peer_connected)
@@ -34,6 +35,9 @@ func _process(delta: float) -> void:
     _tick_accum += delta
     if _tick_accum >= 1.0 / TICK_RATE:
         _tick_accum = 0.0
+        for id in _inputs:
+            var i: Array = _inputs[id]
+            _server_apply_drive(id, i[0], i[1], i[2])
         _server_broadcast_state()
 
 func start_dedicated_server(port: int = DEFAULT_PORT) -> Error:
@@ -149,6 +153,7 @@ func _server_start_race() -> void:
         return
     race_live = true
     server_clock = 0.0
+    _inputs.clear()
     for id in players:
         players[id]["distance"] = 0.0
         players[id]["finished"] = false
@@ -169,7 +174,7 @@ func submit_drive(throttle: float, brake: float, steer: float) -> void:
     var b := clampf(brake, 0.0, 1.0)
     var s := clampf(steer, -1.0, 1.0)
     if is_server:
-        _server_apply_drive(1, t, b, s)
+        _inputs[1] = [t, b, s]
     else:
         _rpc_submit_drive.rpc_id(1, t, b, s)
 
@@ -178,7 +183,7 @@ func _rpc_submit_drive(throttle: float, brake: float, steer: float) -> void:
     if not is_server or not race_live:
         return
     var sender := multiplayer.get_remote_sender_id()
-    _server_apply_drive(sender, clampf(throttle,0,1), clampf(brake,0,1), clampf(steer,-1,1))
+    _inputs[sender] = [clampf(throttle,0,1), clampf(brake,0,1), clampf(steer,-1,1)]
 
 func _server_apply_drive(id: int, throttle: float, brake: float, steer: float) -> void:
     if not players.has(id) or players[id]["finished"]:
