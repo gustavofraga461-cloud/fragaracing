@@ -82,7 +82,7 @@ jobs:
       - name: Export Android APK
         run: |
           mkdir -p build
-          godot --headless --path . --export-debug "Android" build/FragaRacing.apk
+          godot --headless --verbose --path . --export-debug "Android" build/FragaRacing.apk
           test -s build/FragaRacing.apk
 
       - name: Export Linux server
