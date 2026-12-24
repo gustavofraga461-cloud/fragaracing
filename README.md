@@ -36,3 +36,8 @@ Esta é uma **primeira versão jogável/protótipo**, não o jogo completo descr
 
 ## Multiplayer pela internet (0.3.0)
 Clientes Android conectam a um servidor dedicado Linux via ENet/UDP na porta 24560. O GitHub Actions agora tenta gerar APK e servidor Linux. Consulte `INTERNET_MULTIPLAYER.md`. É necessário hospedar o processo em uma VM com IP público; Actions não hospeda partidas e gratuidade 24/7 depende da disponibilidade real de uma VM gratuita.
+
+
+## Identidade visual FRAGA RACING
+
+A marca F/R metálica foi integrada ao menu inicial e à garagem. O ícone Android usa a mesma arte em `assets/branding/app_icon.png`; a arte-fonte está em `assets/branding/fr_logo.png`.

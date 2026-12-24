@@ -349,8 +349,13 @@ func _build_hud() -> void:
     box.position = Vector2(70, 20)
     box.add_theme_constant_override("separation", 10)
     menu.add_child(box)
-    _title("FRAGA", 90, Color.WHITE, box)
-    _title("RACING", 90, Color(1.0, 0.12, 0.05), box)
+    var logo := TextureRect.new()
+    logo.texture = load("res://assets/branding/fr_logo.png")
+    logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    logo.custom_minimum_size = Vector2(230, 150)
+    logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+    box.add_child(logo)
     _title("ACELERE. DOMINE. VENÇA.", 22, Color(0.7, 0.76, 0.86), box)
     var row := HBoxContainer.new()
     row.add_theme_constant_override("separation", 18)
@@ -519,6 +524,12 @@ func _open_garage() -> void:
     box.position = Vector2(50, 40)
     box.add_theme_constant_override("separation", 18)
     garage.add_child(box)
+    var garage_logo := TextureRect.new()
+    garage_logo.texture = load("res://assets/branding/fr_logo.png")
+    garage_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    garage_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    garage_logo.custom_minimum_size = Vector2(150, 90)
+    box.add_child(garage_logo)
     _title("GARAGEM", 60, Color.WHITE, box)
     var row := HBoxContainer.new()
     box.add_child(row)

@@ -1,0 +1,59 @@
+build	Export Android APK	﻿2026-12-24T00:53:29.1032562Z ##[group]Run mkdir -p build
+build	Export Android APK	2026-12-24T00:53:29.1032958Z ^[[36;1mmkdir -p build^[[0m
+build	Export Android APK	2026-12-24T00:53:29.1033492Z ^[[36;1mgodot --headless --verbose --path . --export-debug "Android" build/FragaRacing.apk^[[0m
+build	Export Android APK	2026-12-24T00:53:29.1034056Z ^[[36;1mtest -s build/FragaRacing.apk^[[0m
+build	Export Android APK	2026-12-24T00:53:29.1053569Z shell: /usr/bin/bash -e {0}
+build	Export Android APK	2026-12-24T00:53:29.1054045Z env:
+build	Export Android APK	2026-12-24T00:53:29.1054477Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+build	Export Android APK	2026-12-24T00:53:29.1055051Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+build	Export Android APK	2026-12-24T00:53:29.1055590Z   ANDROID_HOME: /usr/local/lib/android/sdk
+build	Export Android APK	2026-12-24T00:53:29.1056027Z   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+build	Export Android APK	2026-12-24T00:53:29.1056661Z   GODOT: /home/runner/bin/godot
+build	Export Android APK	2026-12-24T00:53:29.1057111Z   GODOT4: /home/runner/bin/godot
+build	Export Android APK	2026-12-24T00:53:29.1057548Z   GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/.android/debug.keystore
+build	Export Android APK	2026-12-24T00:53:29.1058143Z   GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+build	Export Android APK	2026-12-24T00:53:29.1058701Z   GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+build	Export Android APK	2026-12-24T00:53:29.1059107Z ##[endgroup]
+build	Export Android APK	2026-12-24T00:53:29.1259415Z WorkerThreadPool: 4 threads, 3 max low-priority.
+build	Export Android APK	2026-12-24T00:53:29.1272654Z Godot Engine v4.4.1.stable.official.49a5bc7b6 - https://godotengine.org
+build	Export Android APK	2026-12-24T00:53:29.1288120Z TextServer: Added interface "Dummy"
+build	Export Android APK	2026-12-24T00:53:29.1383269Z TextServer: Added interface "ICU / HarfBuzz / Graphite (Built-in)"
+build	Export Android APK	2026-12-24T00:53:29.1457675Z JoypadLinux: udev enabled and loaded successfully.
+build	Export Android APK	2026-12-24T00:53:29.1458757Z Using "default" pen tablet driver...
+build	Export Android APK	2026-12-24T00:53:29.1466372Z 
+build	Export Android APK	2026-12-24T00:53:29.1505012Z TextServer: Primary interface set to: "ICU / HarfBuzz / Graphite (Built-in)".
+build	Export Android APK	2026-12-24T00:53:29.2252942Z CORE API HASH: 4052744068
+build	Export Android APK	2026-12-24T00:53:29.2260825Z EDITOR API HASH: 910296392
+build	Export Android APK	2026-12-24T00:53:29.2267110Z Loading resource: /home/runner/.config/godot/editor_settings-4.4.tres
+build	Export Android APK	2026-12-24T00:53:29.2278575Z EditorSettings: Load OK!
+build	Export Android APK	2026-12-24T00:53:29.2289055Z EditorTheme: Generating new theme for the config '66886095'.
+build	Export Android APK	2026-12-24T00:53:29.2291950Z EditorTheme: Generating new icons.
+build	Export Android APK	2026-12-24T00:53:29.2911353Z EditorTheme: Generating new fonts.
+build	Export Android APK	2026-12-24T00:53:29.3040377Z EditorTheme: Generating new styles.
+build	Export Android APK	2026-12-24T00:53:30.0213849Z Loading resource: /home/runner/.cache/godot/editor_doc_cache-4.4.res
+build	Export Android APK	2026-12-24T00:53:30.0265637Z Loaded system CA certificates
+build	Export Android APK	2026-12-24T00:53:32.2927091Z first_scan_filesystem: begin: Project initialization steps: 5
+build	Export Android APK	2026-12-24T00:53:32.2928436Z 	first_scan_filesystem: step 0: Scanning file structure...
+build	Export Android APK	2026-12-24T00:53:32.2929274Z 	first_scan_filesystem: step 1: Loading global class names...
+build	Export Android APK	2026-12-24T00:53:32.2939701Z 	first_scan_filesystem: step 2: Verifying GDExtensions...
+build	Export Android APK	2026-12-24T00:53:32.2940656Z 	first_scan_filesystem: step 3: Creating autoload scripts...
+build	Export Android APK	2026-12-24T00:53:32.2941495Z Loading resource: res://scripts/network_manager.gd
+build	Export Android APK	2026-12-24T00:53:32.3065531Z 	first_scan_filesystem: step 4: Initializing plugins...
+build	Export Android APK	2026-12-24T00:53:32.3067272Z 	first_scan_filesystem: step 5: Starting file scan...
+build	Export Android APK	2026-12-24T00:53:32.3068235Z first_scan_filesystem: end
+build	Export Android APK	2026-12-24T00:53:32.6650669Z ERROR: Cannot export project with preset "Android" due to configuration errors:
+build	Export Android APK	2026-12-24T00:53:32.6651324Z 
+build	Export Android APK	2026-12-24T00:53:32.6651996Z    at: _fs_changed (editor/editor_node.cpp:1087)
+build	Export Android APK	2026-12-24T00:53:32.6652677Z ERROR: Project export for preset "Android" failed.
+build	Export Android APK	2026-12-24T00:53:32.6653271Z    at: _fs_changed (editor/editor_node.cpp:1103)
+build	Export Android APK	2026-12-24T00:53:32.6664003Z loading_editor_layout: begin: Loading editor steps: 5
+build	Export Android APK	2026-12-24T00:53:32.6664963Z 	loading_editor_layout: step 0: Loading editor layout...
+build	Export Android APK	2026-12-24T00:53:32.6666104Z loading_editor_layout: end
+build	Export Android APK	2026-12-24T00:53:33.2841664Z cannot connect to daemon at tcp:5037: Connection refused
+build	Export Android APK	2026-12-24T00:53:33.3311892Z EditorSettings: Save OK!
+build	Export Android APK	2026-12-24T00:53:33.3494254Z XR: Clearing primary interface
+build	Export Android APK	2026-12-24T00:53:33.3496310Z XR: Removed interface "Native mobile"
+build	Export Android APK	2026-12-24T00:53:33.3497494Z XR: Removed interface "OpenXR"
+build	Export Android APK	2026-12-24T00:53:34.2346146Z Orphan StringName: Node (static: 5, total: 6)
+build	Export Android APK	2026-12-24T00:53:34.2347290Z StringName: 1 unclaimed string names at exit.
+build	Export Android APK	2026-12-24T00:53:34.2606765Z ##[error]Process completed with exit code 1.
