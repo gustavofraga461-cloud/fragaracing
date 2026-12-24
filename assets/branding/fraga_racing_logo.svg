@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420">
+<defs><linearGradient id="r" x1="0" x2="1"><stop stop-color="#ff5a24"/><stop offset="1" stop-color="#b90f19"/></linearGradient></defs>
+<rect width="1200" height="420" rx="38" fill="#07101d"/>
+<path d="M70 285 L180 85 H1130 L1040 145 H245 L210 205 H980 L940 265 H180 L150 320 H95Z" fill="url(#r)"/>
+<text x="600" y="235" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-size="126" font-weight="900" font-style="italic" letter-spacing="2" fill="#fff">FRAGA</text>
+<text x="600" y="335" text-anchor="middle" font-family="Arial,sans-serif" font-size="72" font-weight="900" letter-spacing="18" fill="#ff4b20">RACING</text>
+</svg>

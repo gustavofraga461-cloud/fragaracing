@@ -1,0 +1,52 @@
+name: Build FRAGA RACING (Android + Dedicated Server)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.4.1
+          use-dotnet: false
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Import project
+        run: godot --headless --editor --path . --quit
+
+      - name: Export Android APK
+        run: |
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" build/FragaRacing.apk
+
+      - name: Export Linux dedicated server
+        run: |
+          godot --headless --path . --export-release "Linux Dedicated Server" build/FragaRacingServer.x86_64
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FRAGA-RACING-Android-APK
+          path: build/FragaRacing.apk
+
+      - name: Upload dedicated server
+        uses: actions/upload-artifact@v4
+        with:
+          name: FRAGA-RACING-Linux-Server
+          path: |
+            build/FragaRacingServer.x86_64
+            build/FragaRacingServer.pck

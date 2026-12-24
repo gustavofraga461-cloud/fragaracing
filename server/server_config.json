@@ -1,0 +1,8 @@
+{
+  "game": "FRAGA RACING",
+  "protocol": "ENet/UDP",
+  "port": 24560,
+  "max_clients": 8,
+  "tick_rate": 20,
+  "note": "Run the Linux dedicated server executable with --headless -- --server"
+}
