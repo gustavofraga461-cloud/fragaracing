@@ -64,7 +64,11 @@ func host(port: int = DEFAULT_PORT) -> Error:
     if not server_mode:
         players[1] = _new_player(player_name, true)
     players_changed.emit(players)
-    connection_changed.emit("Sala local ativa. Para internet, use o servidor dedicado público.")
+    var ips: Array = []
+    for ip in IP.get_local_addresses():
+        if ip.begins_with("192.168.") or ip.begins_with("10."):
+            ips.append(ip)
+    connection_changed.emit("Sala ativa. Os outros digitam este IP: %s" % ", ".join(ips))
     return OK
 
 func join(address: String, port: int = DEFAULT_PORT) -> Error:
