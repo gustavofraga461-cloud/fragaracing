@@ -24,7 +24,7 @@ var remote_cars: Dictionary = {}
 func _ready() -> void:
     _build_world()
     _build_hud()
-    car = _build_car(Color(0.55, 0.01, 0.02))
+    car = _build_car("res://assets/cars/coupe.glb", PI / 2.0)
     add_child(car)
     camera = Camera3D.new()
     camera.fov = 68.0
@@ -169,67 +169,12 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
     mi.material_override = mat
     parent.add_child(mi)
 
-# Cada seção: z, meia largura, altura de baixo, altura de cima, largura do topo
-func _loft(parent: Node3D, sections: Array, mat: Material) -> void:
-    var rings: Array = []
-    for c in sections:
-        var z: float = c[0]
-        var w: float = c[1]
-        var lo: float = c[2]
-        var hi: float = c[3]
-        var t: float = c[4]
-        var mid := lerpf(lo, hi, 0.65)
-        rings.append([Vector3(-w * 0.85, lo, z), Vector3(-w, mid, z), Vector3(-w * t, hi, z), Vector3(0, hi + 0.04, z), Vector3(w * t, hi, z), Vector3(w, mid, z), Vector3(w * 0.85, lo, z)])
-    var st := SurfaceTool.new()
-    st.begin(Mesh.PRIMITIVE_TRIANGLES)
-    for r in rings.size() - 1:
-        var a: Array = rings[r]
-        var b: Array = rings[r + 1]
-        for i in 7:
-            var j := (i + 1) % 7
-            for v in [b[i], a[i], a[j], b[i], a[j], b[j]]:
-                st.add_vertex(v)
-    st.set_smooth_group(0xFFFFFFFF)
-    for i in range(1, 6):
-        var f: Array = rings[0]
-        var e: Array = rings[rings.size() - 1]
-        for v in [f[0], f[i + 1], f[i], e[0], e[i], e[i + 1]]:
-            st.add_vertex(v)
-    st.generate_normals()
-    var mi := MeshInstance3D.new()
-    mi.mesh = st.commit()
-    mi.material_override = mat
-    parent.add_child(mi)
-
-func _build_car(color: Color) -> Node3D:
+# Modelos: Generic passenger car pack, de Comrade1280 (CC BY 4.0)
+func _build_car(path: String, yaw: float) -> Node3D:
     var root := Node3D.new()
-    var paint := _mat(color, 0.65, 0.22)
-    var black := _mat(Color(0.012, 0.012, 0.015), 0.2, 0.55)
-    _loft(root, [[-2.3, 0.7, 0.35, 0.58, 0.7], [-1.9, 0.98, 0.3, 0.74, 0.75], [-1.0, 1.02, 0.3, 0.88, 0.7], [0.3, 0.96, 0.3, 0.92, 0.75], [1.4, 1.07, 0.32, 1.02, 0.72], [2.2, 0.95, 0.45, 0.95, 0.8]], paint)
-    _loft(root, [[-0.85, 0.82, 0.85, 0.9, 0.7], [-0.1, 0.8, 0.85, 1.34, 0.62], [0.65, 0.76, 0.85, 1.34, 0.62], [1.6, 0.72, 0.9, 1.03, 0.7]], _mat(Color(0.02, 0.04, 0.07), 0.9, 0.08))
-    _box(root, Vector3(0, 0.34, 0), Vector3(1.85, 0.18, 4.3), black)
-    _box(root, Vector3(0, 1.2, 2.05), Vector3(1.9, 0.06, 0.38), black)
-    for x in [-0.65, 0.65]:
-        _box(root, Vector3(x, 1.08, 2.05), Vector3(0.06, 0.24, 0.2), black)
-        var lamp := _mat(Color(1.0, 0.03, 0.02))
-        lamp.emission_enabled = true
-        lamp.emission = Color(1.0, 0.02, 0.01)
-        _box(root, Vector3(x, 0.78, 2.22), Vector3(0.48, 0.09, 0.05), lamp)
-        _box(root, Vector3(x * 0.85, 0.54, -2.31), Vector3(0.32, 0.08, 0.04), _mat(Color(0.95, 0.97, 1.0), 0.6, 0.1))
-    for x in [-1.0, 1.0]:
-        for z in [-1.45, 1.45]:
-            for part in [[0.44, 0.36, black], [0.29, 0.39, _mat(Color(0.6, 0.62, 0.65), 1.0, 0.25)], [0.08, 0.42, black]]:
-                var mesh := CylinderMesh.new()
-                mesh.top_radius = part[0]
-                mesh.bottom_radius = part[0]
-                mesh.height = part[1]
-                mesh.radial_segments = 24
-                var w := MeshInstance3D.new()
-                w.mesh = mesh
-                w.position = Vector3(x, 0.44, z)
-                w.rotation_degrees.z = 90
-                w.material_override = part[2]
-                root.add_child(w)
+    var model: Node3D = (load(path) as PackedScene).instantiate()
+    model.rotation.y = yaw
+    root.add_child(model)
     return root
 
 func _place(node: Node3D, s: float, off: float) -> void:
@@ -287,6 +232,7 @@ func _build_hud() -> void:
     _pad("brake", "FREIO", Rect2(v.x - 420, v.y - 190, 160, 150))
     _pad("gas", "ACELERA", Rect2(v.x - 230, v.y - 260, 190, 220))
     var box := VBoxContainer.new()
+    _label("Carros: Comrade1280 (CC BY 4.0)", 18, Vector2(v.x / 2.0 - 140, v.y - 36))
     box.position = v / 2.0 - Vector2(210, 90)
     box.add_theme_constant_override("separation", 16)
     hud.add_child(box)
@@ -374,7 +320,7 @@ func _sync_remote_cars(roster: Dictionary) -> void:
         if int(id) == multiplayer.get_unique_id():
             continue
         if not remote_cars.has(id):
-            var remote := _build_car(Color(0.02, 0.12, 0.5))
+            var remote := _build_car("res://assets/cars/sedan.glb", 0.0)
             add_child(remote)
             remote_cars[id] = remote
         var data: Dictionary = roster[id]
