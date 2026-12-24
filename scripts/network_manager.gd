@@ -9,6 +9,12 @@ const DEFAULT_PORT := 24560
 const MAX_CLIENTS := 8
 const TICK_RATE := 20.0
 var laps := 3
+# arquivo, nome, brilho da pintura original
+const CARS := [["coupe", "Cupê", 0.8], ["sport", "Esportivo", 0.92], ["sedan", "Sedã", 0.35], ["hatchback", "Hatch", 1.0], ["compact", "Compacto", 0.99], ["wagon", "Perua", 0.36], ["pickup", "Picape", 0.13], ["offroad", "Jipe", 0.022], ["minivan", "Minivan", 0.11]]
+var car_id := 0
+var color_id := 0
+var beacon: PacketPeerUDP
+var _beacon_wait := 0.0
 var track_len := 1500.0
 var peer: ENetMultiplayerPeer
 var is_server := false
@@ -28,7 +34,26 @@ func _ready() -> void:
     if OS.has_feature("dedicated_server") or "--server" in OS.get_cmdline_user_args():
         start_dedicated_server()
 
+func _announce(delta: float) -> void:
+    _beacon_wait -= delta
+    if _beacon_wait > 0.0:
+        return
+    _beacon_wait = 1.0
+    if beacon == null:
+        beacon = PacketPeerUDP.new()
+        beacon.set_broadcast_enabled(true)
+    var message := ("FRAGA|%s|%d" % [player_name.replace("|", ""), laps]).to_utf8_buffer()
+    var targets: Array = ["255.255.255.255"]
+    for ip in IP.get_local_addresses():
+        if ip.begins_with("192.168.") or ip.begins_with("10.") or ip.begins_with("172."):
+            targets.append(".".join(ip.split(".").slice(0, 3)) + ".255")
+    for target in targets:
+        beacon.set_dest_address(target, 24561)
+        beacon.put_packet(message)
+
 func _process(delta: float) -> void:
+    if is_server and not server_mode and not race_live:
+        _announce(delta)
     if not is_server or not race_live:
         return
     server_clock += delta
@@ -59,7 +84,7 @@ func host(port: int = DEFAULT_PORT) -> Error:
     is_server = true
     players.clear()
     if not server_mode:
-        players[1] = _new_player(player_name, true)
+        players[1] = _new_player(player_name, true, car_id, color_id)
     players_changed.emit(players)
     var ips: Array = []
     for ip in IP.get_local_addresses():
@@ -95,8 +120,8 @@ func close_session() -> void:
     players.clear()
     players_changed.emit(players)
 
-func _new_player(n: String, ready_value: bool) -> Dictionary:
-    return {"name": n, "ready": ready_value, "position": 0, "distance": 0.0, "lane": 0.0, "speed": 0.0, "finished": false, "finish_time": 0.0}
+func _new_player(n: String, ready_value: bool, car: int = 0, color: int = 0) -> Dictionary:
+    return {"name": n, "ready": ready_value, "car": car, "color": color, "position": 0, "distance": 0.0, "lane": 0.0, "speed": 0.0, "finished": false, "finish_time": 0.0}
 
 func _on_peer_connected(id: int) -> void:
     if not is_server:
@@ -114,7 +139,7 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connected() -> void:
     connection_changed.emit("Conectado ao servidor.")
-    _rpc_register_player.rpc_id(1, player_name)
+    _rpc_register_player.rpc_id(1, player_name, car_id, color_id)
 
 func _on_connection_failed() -> void:
     connection_changed.emit("Conexão recusada. Confira endereço e servidor.")
@@ -125,11 +150,11 @@ func _on_server_disconnected() -> void:
     close_session()
 
 @rpc("any_peer", "reliable")
-func _rpc_register_player(name_value: String) -> void:
+func _rpc_register_player(name_value: String, car: int, color: int) -> void:
     if not is_server or race_live:
         return
     var id := multiplayer.get_remote_sender_id()
-    players[id] = _new_player(name_value.strip_edges().left(20), false)
+    players[id] = _new_player(name_value.strip_edges().left(20), false, clampi(car, 0, CARS.size() - 1), clampi(color, 0, 7))
     _rpc_sync_roster.rpc(players)
     players_changed.emit(players)
 
