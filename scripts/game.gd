@@ -165,6 +165,19 @@ func _build_world() -> void:
     env.background_mode = Environment.BG_SKY
     env.sky = Sky.new()
     env.sky.sky_material = sky_mat
+    var clouds := FastNoiseLite.new()
+    clouds.frequency = 0.008
+    clouds.fractal_octaves = 5
+    var puff := Gradient.new()
+    puff.offsets = PackedFloat32Array([0.48, 0.75])
+    puff.colors = PackedColorArray([Color(0, 0, 0, 0), Color(1, 1, 1, 0.85)])
+    var cover := NoiseTexture2D.new()
+    cover.width = 1024
+    cover.height = 512
+    cover.seamless = true
+    cover.noise = clouds
+    cover.color_ramp = puff
+    sky_mat.sky_cover = cover
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.ambient_light_energy = 1.25
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
@@ -186,7 +199,7 @@ func _build_world() -> void:
 
     var ground := MeshInstance3D.new()
     var plane := PlaneMesh.new()
-    plane.size = Vector2(1400, 1400)
+    plane.size = Vector2(2000, 2000)
     ground.mesh = plane
     ground.position = Vector3(0, -0.1, 0)
     ground.material_override = _grass()
@@ -201,39 +214,10 @@ func _build_world() -> void:
         _ribbon(side * 9.5, side * 9.5, 0.45, 0.85, Color(0.45, 0.47, 0.5), Color(0.38, 0.4, 0.43))
     _ribbon(-0.09, 0.09, 0.02, 0.02, white, asphalt)
 
-    var trunks: Array = []
-    var crowns: Array = []
     var rng := RandomNumberGenerator.new()
     rng.seed = 7
-    for i in 520:
-        var s := rng.randf_range(0.0, LAP)
-        var side := 1.0 if i % 2 == 0 else -1.0
-        var k := rng.randf_range(0.7, 1.5)
-        var p := _point(s, side * rng.randf_range(13.0, 45.0), 0.0)
-        if _near_road(p, 12.0):
-            continue
-        var basis := Basis.IDENTITY.scaled(Vector3(k, k, k))
-        trunks.append(Transform3D(basis, p + Vector3(0, 0.8 * k, 0)))
-        crowns.append(Transform3D(basis, p + Vector3(0, 3.6 * k, 0)))
-    var trunk := CylinderMesh.new()
-    trunk.top_radius = 0.18
-    trunk.bottom_radius = 0.28
-    trunk.height = 1.6
-    var crown := CylinderMesh.new()
-    crown.top_radius = 0.0
-    crown.bottom_radius = 1.5
-    crown.height = 4.6
-    crown.radial_segments = 9
-    _scatter(trunk, _mat(Color(0.12, 0.07, 0.04)), trunks)
-    var ball := SphereMesh.new()
-    ball.radius = 1.6
-    ball.height = 3.4
-    ball.radial_segments = 8
-    ball.rings = 4
-    _scatter(crown, _mat(Color(0.03, 0.16, 0.07), 0.0, 1.0), crowns.slice(0, crowns.size() / 2))
-    _scatter(ball, _mat(Color(0.12, 0.28, 0.05), 0.0, 1.0), crowns.slice(crowns.size() / 2))
+    _forest()
     _decorate(rng)
-
     var dark := _mat(Color(0.02, 0.02, 0.02))
     var light := _mat(Color(0.95, 0.95, 0.95))
     var line := Node3D.new()
@@ -262,10 +246,13 @@ func _build_world() -> void:
 
 func _grass() -> StandardMaterial3D:
     var noise := FastNoiseLite.new()
-    noise.frequency = 0.02
+    noise.frequency = 0.035
+    noise.fractal_octaves = 5
     var ramp := Gradient.new()
-    ramp.set_color(0, Color(0.14, 0.27, 0.07))
-    ramp.set_color(1, Color(0.3, 0.45, 0.13))
+    ramp.set_color(0, Color(0.07, 0.17, 0.04))
+    ramp.set_color(1, Color(0.36, 0.47, 0.14))
+    ramp.add_point(0.45, Color(0.13, 0.27, 0.06))
+    ramp.add_point(0.72, Color(0.24, 0.36, 0.09))
     var tex := NoiseTexture2D.new()
     tex.width = 256
     tex.height = 256
@@ -274,8 +261,187 @@ func _grass() -> StandardMaterial3D:
     tex.color_ramp = ramp
     var m := _mat(Color.WHITE, 0.0, 1.0)
     m.albedo_texture = tex
-    m.uv1_scale = Vector3(14, 14, 1)
+    m.uv1_scale = Vector3(22, 22, 1)
     return m
+
+# agrupa por região para o celular só desenhar o que aparece na tela
+func _plant(mesh: Mesh, items: Array, view_range: float, shadows: bool) -> void:
+    var cells: Dictionary = {}
+    for item in items:
+        var origin: Vector3 = item[0].origin
+        var key := Vector2i(floori(origin.x / 120.0), floori(origin.z / 120.0))
+        if not cells.has(key):
+            cells[key] = []
+        cells[key].append(item)
+    for key in cells:
+        var centre := Vector3(key.x * 120.0 + 60.0, 0, key.y * 120.0 + 60.0)
+        var mm := MultiMesh.new()
+        mm.transform_format = MultiMesh.TRANSFORM_3D
+        mm.use_colors = true
+        mm.mesh = mesh
+        mm.instance_count = cells[key].size()
+        for i in cells[key].size():
+            var t: Transform3D = cells[key][i][0]
+            t.origin -= centre
+            mm.set_instance_transform(i, t)
+            mm.set_instance_color(i, cells[key][i][1])
+        var node := MultiMeshInstance3D.new()
+        node.multimesh = mm
+        node.position = centre
+        if view_range > 0.0:
+            node.visibility_range_end = view_range
+        if not shadows:
+            node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        add_child(node)
+
+# bola ou cone com superfície irregular, para não parecer brinquedo
+func _lumpy(source: PrimitiveMesh, rough: float, offset: Vector3, noise: FastNoiseLite) -> ArrayMesh:
+    var arrays := source.get_mesh_arrays()
+    var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+    var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in index:
+        var p := verts[i]
+        var q := p + p.normalized() * noise.get_noise_3dv(p * 9.0 + offset) * rough + offset
+        var shade := clampf(0.75 + p.y * 0.18, 0.55, 1.15)
+        st.set_color(Color(shade, shade, shade))
+        st.add_vertex(q)
+    st.generate_normals()
+    return st.commit()
+
+func _model(parts: Array) -> ArrayMesh:
+    var out := ArrayMesh.new()
+    for part in parts:
+        var st := SurfaceTool.new()
+        for mesh in part[0]:
+            st.append_from(mesh, 0, Transform3D.IDENTITY)
+        st.commit(out)
+        out.surface_set_material(out.get_surface_count() - 1, part[1])
+    return out
+
+func _leaf(color: Color) -> StandardMaterial3D:
+    var m := _mat(color, 0.0, 1.0)
+    m.vertex_color_use_as_albedo = true
+    return m
+
+func _cone(radius: float, top: float, height: float, sides: int) -> CylinderMesh:
+    var c := CylinderMesh.new()
+    c.bottom_radius = radius
+    c.top_radius = top
+    c.height = height
+    c.radial_segments = sides
+    c.rings = 1
+    return c
+
+func _ball(radius: float) -> SphereMesh:
+    var s := SphereMesh.new()
+    s.radius = radius
+    s.height = radius * 2.0
+    s.radial_segments = 9
+    s.rings = 5
+    return s
+
+func _forest() -> void:
+    var noise := FastNoiseLite.new()
+    noise.frequency = 0.45
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 11
+    var road: Dictionary = {}
+    var s := 0.0
+    while s < LAP:
+        var p := _at(s)
+        var key := Vector2i(floori(p.x / 40.0), floori(p.z / 40.0))
+        if not road.has(key):
+            road[key] = []
+        road[key].append(p)
+        s += 6.0
+    var wood := _mat(Color(0.14, 0.08, 0.04), 0.0, 1.0)
+    var bark: Array = [_lumpy(_cone(0.34, 0.2, 2.4, 7), 0.08, Vector3(0, 1.2, 0), noise)]
+    var pine := _model([[bark, wood], [[_lumpy(_cone(2.1, 0.5, 2.6, 10), 0.5, Vector3(0, 2.9, 0), noise), _lumpy(_cone(1.6, 0.3, 2.3, 9), 0.4, Vector3(0, 4.3, 0), noise), _lumpy(_cone(1.1, 0.0, 2.1, 8), 0.3, Vector3(0, 5.6, 0), noise)], _leaf(Color(0.05, 0.2, 0.09))]])
+    var oak := _model([[bark, wood], [[_lumpy(_ball(1.7), 0.8, Vector3(0, 3.6, 0), noise), _lumpy(_ball(1.2), 0.6, Vector3(1.2, 3.0, 0.3), noise), _lumpy(_ball(1.25), 0.6, Vector3(-1.1, 3.1, -0.4), noise), _lumpy(_ball(1.1), 0.5, Vector3(0.2, 4.8, -0.2), noise)], _leaf(Color(0.13, 0.31, 0.05))]])
+    var bush := _model([[[_lumpy(_ball(0.7), 0.45, Vector3(0, 0.4, 0), noise), _lumpy(_ball(0.5), 0.35, Vector3(0.6, 0.25, 0.2), noise)], _leaf(Color(0.11, 0.27, 0.05))]])
+    var rock := _model([[[_lumpy(_ball(0.6), 0.7, Vector3(0, 0.2, 0), noise)], _leaf(Color(0.3, 0.3, 0.32))]])
+    var tuft := _model([[[_lumpy(_cone(0.28, 0.0, 0.55, 5), 0.2, Vector3(0, 0.25, 0), noise)], _leaf(Color(0.22, 0.42, 0.08))]])
+    var flower := _model([[[_lumpy(_ball(0.14), 0.1, Vector3(0, 0.3, 0), noise)], _leaf(Color.WHITE)]])
+    var green := func() -> Color: return Color(rng.randf_range(0.8, 1.35), rng.randf_range(0.85, 1.2), rng.randf_range(0.7, 1.1))
+    var petals := [Color(1.0, 0.8, 0.05), Color(0.9, 0.15, 0.1), Color(0.9, 0.9, 0.95), Color(0.55, 0.25, 0.85)]
+    # malha, quantidade, distância mín., máx., tamanho mín., máx., alcance, sombra
+    var kinds := [[pine, 650, 13.0, 60.0, 0.8, 1.5, 0.0, true], [oak, 420, 13.0, 55.0, 0.7, 1.3, 0.0, true], [pine, 1100, 60.0, 150.0, 1.3, 2.3, 0.0, false], [bush, 700, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 1800, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 900, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
+    for kind in kinds:
+        var items: Array = []
+        for i in int(kind[1]):
+            var at := rng.randf_range(0.0, LAP)
+            var side := 1.0 if rng.randf() < 0.5 else -1.0
+            var p := _point(at, side * rng.randf_range(kind[2], kind[3]), 0.0)
+            var cell := Vector2i(floori(p.x / 40.0), floori(p.z / 40.0))
+            var blocked: bool = p.distance_to(_at(10.0)) < 50.0 and kind[2] < 50.0
+            for dx in range(-1, 2):
+                for dz in range(-1, 2):
+                    for r in road.get(cell + Vector2i(dx, dz), []):
+                        if p.distance_squared_to(r) < kind[2] * kind[2] * 0.94:
+                            blocked = true
+            if blocked:
+                continue
+            var k := rng.randf_range(kind[4], kind[5])
+            var basis_value := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k, k * rng.randf_range(0.85, 1.2), k))
+            var tint: Color = petals[rng.randi() % 4] if kind[0] == flower else green.call()
+            items.append([Transform3D(basis_value, p), tint])
+        _plant(kind[0], items, kind[6], kind[7])
+    # serras em duas camadas, com neve nas mais altas
+    for layer in 2:
+        for i in 26:
+            var a := TAU * (i + layer * 0.5) / 26.0
+            var high := rng.randf_range(55.0, 100.0) * (1.0 + layer * 0.8)
+            var cone := _cone(rng.randf_range(90.0, 140.0), 0.0, high, 11)
+            cone.rings = 5
+            var mesh := _lumpy(cone, 16.0, Vector3.ZERO, noise)
+            var hill := MeshInstance3D.new()
+            hill.mesh = mesh
+            var shader := Shader.new()
+            shader.code = "shader_type spatial; uniform vec3 base : source_color; uniform float high; varying float h; void vertex() { h = VERTEX.y / high + 0.5; } void fragment() { ALBEDO = mix(base, vec3(0.85), smoothstep(0.68, 0.76, h)); ROUGHNESS = 1.0; }"
+            var m := ShaderMaterial.new()
+            m.shader = shader
+            m.set_shader_parameter("base", Color(0.1, 0.22, 0.14) if layer == 0 else Color(0.22, 0.32, 0.45))
+            m.set_shader_parameter("high", high if layer == 1 else high * 2.0)
+            hill.material_override = m
+            var far := 520.0 + layer * 160.0
+            hill.position = Vector3(cos(a) * far, high / 2.0 - 6.0, sin(a) * far)
+            add_child(hill)
+    # placas de patrocínio e pilhas de pneus
+    var x := 120.0
+    var names := ["FRAGA RACING", "NITRO", "FRAGA MOTORS", "ACELERA!"]
+    var n := 0
+    while x < LAP:
+        var board := Node3D.new()
+        add_child(board)
+        board.position = _point(x, -10.6, 0.0)
+        board.rotation.y = _yaw(x) + 0.5
+        _box(board, Vector3(0, 1.7, 0), Vector3(6.2, 1.8, 0.2), _mat([Color(0.7, 0.03, 0.02), Color(0.02, 0.1, 0.45), Color(0.03, 0.03, 0.04)][n % 3]))
+        var text := Label3D.new()
+        text.text = names[n % 4]
+        text.font_size = 120
+        text.pixel_size = 0.007
+        text.position = Vector3(0, 1.7, 0.12)
+        board.add_child(text)
+        n += 1
+        x += 190.0
+    var torus := TorusMesh.new()
+    torus.inner_radius = 0.25
+    torus.outer_radius = 0.55
+    torus.rings = 10
+    torus.ring_segments = 6
+    var tyre := _model([[[torus], _leaf(Color.WHITE)]])
+    var stacks: Array = []
+    var d := 0.0
+    while d < LAP:
+        var bend := _bend(d)
+        if absf(bend) > 0.012:
+            var base_pos := _point(d, -signf(bend) * 10.3, 0.0)
+            for level in 3:
+                stacks.append([Transform3D(Basis.IDENTITY, base_pos + Vector3(0, 0.15 + level * 0.3, 0)), Color(0.02, 0.02, 0.02) if level != 1 else Color(0.8, 0.05, 0.03)])
+        d += 2.0
+    _plant(tyre, stacks, 200.0, false)
 
 func _near_road(p: Vector3, dist: float) -> bool:
     var s := 0.0
@@ -286,17 +452,6 @@ func _near_road(p: Vector3, dist: float) -> bool:
     return false
 
 func _decorate(rng: RandomNumberGenerator) -> void:
-    var hills: Array = []
-    for i in 36:
-        var a := TAU * i / 36.0
-        var size := Vector3(rng.randf_range(0.8, 1.5), rng.randf_range(0.6, 1.6), rng.randf_range(0.8, 1.5))
-        hills.append(Transform3D(Basis.IDENTITY.scaled(size), Vector3(cos(a) * 540.0, 35.0 * size.y - 3.0, sin(a) * 540.0)))
-    var hill := CylinderMesh.new()
-    hill.top_radius = 0.0
-    hill.bottom_radius = 75.0
-    hill.height = 70.0
-    hill.radial_segments = 7
-    _scatter(hill, _mat(Color(0.16, 0.24, 0.34), 0.0, 1.0), hills)
     var poles: Array = []
     var lamps: Array = []
     var s := 30.0
