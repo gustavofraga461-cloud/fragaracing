@@ -12,6 +12,10 @@ var garage: Control
 var car_label: Label
 var lap_shown := 1
 var cam_lane := 0.0
+var menu_light: OmniLight3D
+var engine_sound: AudioStreamWAV
+var my_engine: AudioStreamPlayer
+var my_level := 0.0
 var bots: Array = []
 var nitro := 1.0
 var boosting := false
@@ -62,6 +66,12 @@ func _ready() -> void:
     get_viewport().scaling_3d_scale = 0.8
     _build_track()
     _build_world()
+    engine_sound = _make_engine()
+    my_engine = AudioStreamPlayer.new()
+    my_engine.stream = engine_sound
+    my_engine.volume_db = -80.0
+    add_child(my_engine)
+    my_engine.play()
     _build_hud()
     var cfg := ConfigFile.new()
     if cfg.load("user://garage.cfg") == OK:
@@ -334,6 +344,72 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
     parent.add_child(mi)
 
 # Modelos: Generic passenger car pack, de Comrade1280 (CC BY 4.0)
+# motor gerado pelo próprio jogo: um ciclo de 1 segundo que se repete sem emenda
+func _make_engine() -> AudioStreamWAV:
+    var rate := 22050
+    var data := PackedByteArray()
+    data.resize(rate * 2)
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 3
+    var noise := 0.0
+    for i in rate:
+        var t := float(i) / rate
+        var x := 0.0
+        for k in range(1, 9):
+            x += sin(TAU * 56.0 * k * t + k * k) / k
+        x += 0.6 * sin(TAU * 28.0 * t)
+        noise = lerpf(noise, rng.randf_range(-1.0, 1.0), 0.2)
+        x = tanh((x + noise * 0.8) * (1.0 + 0.3 * sin(TAU * 28.0 * t)))
+        data.encode_s16(i * 2, int(x * 22000.0))
+    var wav := AudioStreamWAV.new()
+    wav.format = AudioStreamWAV.FORMAT_16_BITS
+    wav.mix_rate = rate
+    wav.data = data
+    wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+    wav.loop_end = rate
+    return wav
+
+# o tom sobe dentro de cada marcha e cai na troca
+func _rpm(kmh: float) -> float:
+    var gear := mini(int(kmh / 70.0), 5)
+    return 0.8 + (kmh - gear * 70.0) / 70.0 * 0.8 + gear * 0.13
+
+func _car_sound(node: Node3D, kmh: float, on: bool, delta: float) -> void:
+    var player := node.get_node_or_null("Engine") as AudioStreamPlayer3D
+    if player == null:
+        player = AudioStreamPlayer3D.new()
+        player.name = "Engine"
+        player.stream = engine_sound
+        player.unit_size = 6.0
+        player.max_distance = 70.0
+        node.add_child(player)
+        player.play()
+    var level := move_toward(float(node.get_meta("level", 0.0)), 1.0 if on else 0.0, 6.0 * delta)
+    node.set_meta("level", level)
+    player.volume_db = linear_to_db(maxf(level * 0.7, 0.0001))
+    player.pitch_scale = _rpm(kmh)
+
+func _update_sounds(delta: float) -> void:
+    var racing := started and not menu.visible and not finished
+    var pressing := racing and (_held("gas") or _held("nitro") or Input.is_action_pressed("accelerate"))
+    my_level = move_toward(my_level, 1.0 if pressing else 0.0, 7.0 * delta)
+    my_engine.volume_db = linear_to_db(maxf(my_level * 0.55, 0.0001))
+    my_engine.pitch_scale = _rpm(speed)
+    for bot in bots:
+        _car_sound(bot["node"], bot["speed"], racing and bot["speed"] >= bot.get("before", 0.0) - 0.05, delta)
+        bot["before"] = bot["speed"]
+    for id in remote_cars:
+        # o rival está acelerando se a velocidade dele não caiu no último quarto de segundo
+        var node: Node3D = remote_cars[id]
+        var kmh := float(NetworkManager.players.get(id, {}).get("speed", 0.0))
+        var wait := float(node.get_meta("wait", 0.0)) - delta
+        if wait <= 0.0:
+            node.set_meta("gas", kmh > 10.0 and kmh >= float(node.get_meta("old", 0.0)) - 1.0)
+            node.set_meta("old", kmh)
+            wait = 0.25
+        node.set_meta("wait", wait)
+        _car_sound(node, kmh, bool(node.get_meta("gas", false)), delta)
+
 func _build_car(id: int, color: int) -> Node3D:
     var info: Array = NetworkManager.CARS[id]
     var root := Node3D.new()
@@ -353,6 +429,10 @@ func _build_car(id: int, color: int) -> Node3D:
                     paint.set_shader_parameter("tint", COLORS[color])
                     paint.set_shader_parameter("ref_value", info[2])
                     mi.set_surface_override_material(i, paint)
+                elif old and old.resource_name == "Paint":
+                    var solid := old.duplicate() as BaseMaterial3D
+                    solid.albedo_color = COLORS[color]
+                    mi.set_surface_override_material(i, solid)
     return root
 
 func _place(node: Node3D, s: float, off: float) -> void:
@@ -441,15 +521,21 @@ func _build_hud() -> void:
     menu = Control.new()
     menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     hud.add_child(menu)
-    var shade := ColorRect.new()
-    shade.color = Color(0.015, 0.02, 0.035, 0.82)
-    shade.size = Vector2(v.x * 0.46, v.y)
+    var fade := Gradient.new()
+    fade.offsets = PackedFloat32Array([0.0, 0.3, 0.62])
+    fade.colors = PackedColorArray([Color(0.01, 0.015, 0.04, 0.96), Color(0.02, 0.03, 0.08, 0.8), Color(0.02, 0.03, 0.08, 0.0)])
+    var tex := GradientTexture2D.new()
+    tex.gradient = fade
+    var shade := TextureRect.new()
+    shade.texture = tex
+    shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    shade.size = v
     menu.add_child(shade)
-    var stripe := ColorRect.new()
-    stripe.color = Color(0.9, 0.06, 0.03)
-    stripe.position = Vector2(v.x * 0.46, 0)
-    stripe.size = Vector2(8, v.y)
-    menu.add_child(stripe)
+    menu_light = OmniLight3D.new()
+    menu_light.light_color = Color(0.85, 0.9, 1.0)
+    menu_light.light_energy = 2.2
+    menu_light.omni_range = 11.0
+    add_child(menu_light)
     var box := VBoxContainer.new()
     box.position = Vector2(70, 20)
     box.add_theme_constant_override("separation", 10)
@@ -469,7 +555,7 @@ func _build_hud() -> void:
     _button("CORRER", box, _solo, 420)
     _button("MULTIPLAYER", box, _open_multiplayer, 420)
     _button("GARAGEM", box, _open_garage, 420)
-    _title("Carros: Comrade1280 (CC BY 4.0)", 16, Color(0.6, 0.65, 0.72), box)
+    _title("Carros: Comrade1280 e Han66st (CC BY 4.0)", 16, Color(0.6, 0.65, 0.72), box)
 
 func _title(text_value: String, size: int, color: Color, box: Node) -> Label:
     var l := Label.new()
@@ -489,6 +575,10 @@ func _change_laps(step: int) -> void:
     (menu.find_child("Count", true, false) as Label).text = "%d VOLTA%s" % [total_laps, "S" if total_laps > 1 else ""]
 
 func _show_menu() -> void:
+    lane = 0.0
+    heading = 0.0
+    steer = 0.0
+    _spawn_bots(0)
     menu.show()
     for p in pads.values():
         p.hide()
@@ -795,8 +885,9 @@ func _process(delta: float) -> void:
     var target := _point(distance - 7.5, lane * 0.85, 2.9)
     var look := _point(distance + 8.0, lane * 0.7, 0.9)
     if (menu.visible or is_instance_valid(garage)) and not finished:
-        target = _point(distance + 5.0, lane - 4.5, 1.7)
-        look = _point(distance, lane - 2.2, 0.7)
+        var sway := sin(Time.get_ticks_msec() / 2600.0) * 0.7
+        target = _point(distance + 5.6, lane - 1.6 + sway, 1.5)
+        look = _point(distance, lane + 2.7, 0.55)
     var fast := clampf((speed - 180.0) / 220.0 + (0.35 if boosting else 0.0), 0.0, 1.0)
     if started and not menu.visible:
         cam_lane = lerpf(cam_lane, lane, 1.0 - exp(-7.0 * delta))
@@ -808,6 +899,12 @@ func _process(delta: float) -> void:
     camera.look_at(look)
     speed_label.modulate = Color.WHITE.lerp(Color(1.0, 0.2, 0.1), clampf((speed - 260.0) / 100.0, 0.0, 1.0))
     _move_remote_cars(delta)
+    _update_sounds(delta)
+    var showroom := menu.visible or is_instance_valid(garage)
+    menu_light.visible = showroom
+    menu_light.position = _point(distance + 3.0, lane - 2.0, 3.0)
+    for l in [speed_label, time_label, status_label, nitro_label, pos_label, warn_label, laps_label]:
+        l.visible = not showroom and not is_instance_valid(lobby)
     speed_label.text = "%d KM/H" % int(speed)
     time_label.text = "%02d:%05.2f" % [int(race_time / 60.0), fmod(race_time, 60.0)]
 
