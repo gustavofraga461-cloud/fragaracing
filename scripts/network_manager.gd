@@ -10,7 +10,7 @@ const MAX_CLIENTS := 8
 const TICK_RATE := 20.0
 var laps := 3
 # arquivo, nome, brilho da pintura original
-const CARS := [["coupe", "Cupê", 0.8], ["sport", "Esportivo", 0.92], ["sedan", "Sedã", 0.35], ["hatchback", "Hatch", 1.0], ["compact", "Compacto", 0.99], ["wagon", "Perua", 0.36], ["pickup", "Picape", 0.13], ["offroad", "Jipe", 0.022], ["minivan", "Minivan", 0.11], ["supercar", "Super GT", 1.0]]
+const CARS := [["coupe", "Cupê", 0.8], ["sport", "Esportivo", 0.92], ["sedan", "Sedã", 0.35], ["hatchback", "Hatch", 1.0], ["compact", "Compacto", 0.99], ["wagon", "Perua", 0.36], ["pickup", "Picape", 0.13], ["offroad", "Jipe", 0.022], ["minivan", "Minivan", 0.11]]
 var car_id := 0
 var color_id := 0
 var beacon: PacketPeerUDP
