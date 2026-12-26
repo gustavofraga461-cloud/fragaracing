@@ -29,6 +29,11 @@ var worlds: Dictionary = {}
 var stepping := false
 var load_bar: ProgressBar
 var quality := 1
+var skids: MultiMesh
+var skid_next := 0
+var skid_last: Dictionary = {}
+var smoke: CPUParticles3D
+const NITRO_KMH := 500.0
 var sun: DirectionalLight3D
 var podium_nodes: Array = []
 const POINTS := [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0]
@@ -96,6 +101,7 @@ func _ready() -> void:
         _model_of(info[0])
     _load_track(0)
     _make_effects()
+    _make_skids()
     engine_sound = _make_engine()
     my_engine = AudioStreamPlayer.new()
     my_engine.stream = engine_sound
@@ -656,6 +662,78 @@ func _impact(point: Vector3, strength: float) -> void:
     bang.play()
     Input.vibrate_handheld(int(30.0 + 90.0 * strength))
 
+# marcas de pneu: 900 pedaços reaproveitados, desenhados de uma vez só
+func _make_skids() -> void:
+    var strip := BoxMesh.new()
+    strip.size = Vector3(0.3, 0.01, 1.0)
+    var rubber := StandardMaterial3D.new()
+    rubber.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    rubber.albedo_color = Color(0.008, 0.008, 0.008)
+    strip.material = rubber
+    skids = MultiMesh.new()
+    skids.transform_format = MultiMesh.TRANSFORM_3D
+    skids.mesh = strip
+    skids.instance_count = 900
+    _clear_skids()
+    var node := MultiMeshInstance3D.new()
+    node.multimesh = skids
+    node.custom_aabb = AABB(Vector3(-600, -5, -600), Vector3(1200, 10, 1200))
+    add_child(node)
+    var puff := SphereMesh.new()
+    puff.radius = 0.22
+    puff.height = 0.44
+    puff.radial_segments = 6
+    puff.rings = 3
+    var grey := StandardMaterial3D.new()
+    grey.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    grey.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    grey.albedo_color = Color(0.85, 0.85, 0.88, 0.28)
+    puff.material = grey
+    smoke = CPUParticles3D.new()
+    smoke.mesh = puff
+    smoke.emitting = false
+    smoke.amount = 24
+    smoke.lifetime = 0.7
+    smoke.local_coords = false
+    smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+    smoke.emission_box_extents = Vector3(0.9, 0.1, 0.2)
+    smoke.direction = Vector3.UP
+    smoke.initial_velocity_min = 0.5
+    smoke.initial_velocity_max = 2.0
+    smoke.gravity = Vector3(0, 1.0, 0)
+    smoke.scale_amount_min = 0.6
+    smoke.scale_amount_max = 2.2
+    add_child(smoke)
+
+func _clear_skids() -> void:
+    skid_next = 0
+    skid_last.clear()
+    var nothing := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO)
+    for i in skids.instance_count:
+        skids.set_instance_transform(i, nothing)
+
+func _skid(node: Node3D, sliding: bool) -> void:
+    var key := node.get_instance_id()
+    if not sliding:
+        skid_last.erase(key)
+        return
+    var now: Array = [node.transform * Vector3(-0.78, 0.02, 1.35), node.transform * Vector3(0.78, 0.02, 1.35)]
+    if not skid_last.has(key):
+        skid_last[key] = now
+        return
+    var before: Array = skid_last[key]
+    var length: float = (now[0] - before[0]).length()
+    if length < 0.7:
+        return
+    if length < 12.0:
+        for i in 2:
+            var from: Vector3 = before[i]
+            var to: Vector3 = now[i]
+            var basis_value := Basis.looking_at(to - from, Vector3.UP) * Basis.from_scale(Vector3(1, 1, from.distance_to(to) + 0.15))
+            skids.set_instance_transform(skid_next, Transform3D(basis_value, (from + to) / 2.0))
+            skid_next = (skid_next + 1) % skids.instance_count
+    skid_last[key] = now
+
 func _rail(delta: float) -> void:
     var limit: float = 9.35 - SIZES[NetworkManager.car_id][1] / 2.0
     var side := signf(lane)
@@ -956,6 +1034,8 @@ func _start_race() -> void:
     _spawn_bots(7 if solo else 0)
     _clear_podium()
     countdown = 4.6
+    drifting = false
+    _clear_skids()
     on_rail = false
     sparks.position = _point(-30.0, 0.0, -0.4)
     sparks.restart()
@@ -1103,22 +1183,53 @@ func _bend(s: float) -> float:
     return wrapf(_yaw(s - 4.0) - _yaw(s + 4.0), -PI, PI) / 8.0
 
 func _drive_bots(delta: float) -> void:
+    var t := Time.get_ticks_msec() / 1000.0
+    var grip: float = [55.0, 95.0, 140.0][bot_level]
     for i in bots.size():
         var bot: Dictionary = bots[i]
         var d: float = bot["distance"]
-        var sharp := maxf(absf(_bend(d + 10.0)), absf(_bend(d + 45.0)))
-        var goal: float = minf(bot["top"], sqrt([55.0, 95.0, 150.0][bot_level] / maxf(sharp, 0.0005)) * 3.6)
+        var kmh: float = bot["speed"]
+        # quanto mais rápido, mais longe o rival precisa olhar (e às vezes freia tarde)
+        var look := 20.0 + kmh * 0.25
+        var sharp := maxf(absf(_bend(d + 10.0)), maxf(absf(_bend(d + look * 0.5)), absf(_bend(d + look))))
+        var safe := sqrt(grip / maxf(sharp, 0.0005)) * 3.6
+        var goal: float = minf(bot["top"], safe)
+        if sharp < 0.0025 and d > 150.0 and absf(_bend(d + 180.0)) < 0.004:
+            goal = minf(bot["top"] + [50.0, 90.0, 110.0][bot_level], NITRO_KMH)
         if d < distance - 60.0:
-            goal += 35.0
-        bot["speed"] = move_toward(bot["speed"], goal, ([42.0, 58.0, 76.0][bot_level] if goal > bot["speed"] else 130.0) * delta)
-        bot["distance"] = d + bot["speed"] / 3.6 * delta
-        bot["lane"] = move_toward(bot["lane"], sin(d / 70.0 + i * 1.7) * 5.0, 2.0 * delta)
+            goal = minf(goal + 30.0, NITRO_KMH)
+        kmh = move_toward(kmh, goal, ([42.0, 58.0, 76.0][bot_level] if goal > kmh else 150.0) * delta)
+        var turn := _bend(d)
+        var sliding := kmh > safe + 30.0 and absf(turn) > 0.004
+        var side: float = bot["lane"]
+        if sliding:
+            # entrou rápido demais: escorrega para fora da curva
+            side -= signf(turn) * clampf((kmh - safe) / 40.0, 0.5, 3.0) * delta
+            kmh = move_toward(kmh, safe, 25.0 * delta)
+        else:
+            side = move_toward(side, sin(d / 70.0 + i * 1.7) * 5.0, 2.0 * delta)
+        var wild := clampf((kmh - 300.0) / 200.0, 0.0, 1.0)
+        side += sin(t * 6.0 + i * 2.1) * 2.2 * wild * delta
+        if absf(side) > 8.2:
+            side = clampf(side, -8.2, 8.2)
+            if not bot.get("rail", false):
+                kmh *= 0.85
+            bot["rail"] = true
+        else:
+            bot["rail"] = false
+        bot["slide"] = lerpf(bot.get("slide", 0.0), -signf(turn) * 0.45 if sliding else 0.0, minf(6.0 * delta, 1.0))
+        bot["sliding"] = sliding
+        bot["lane"] = side
+        bot["speed"] = kmh
+        bot["distance"] = d + kmh / 3.6 * delta
     _separate_bots()
     for bot in bots:
         if not finished and bot["time"] == 0.0 and bot["distance"] >= total_laps * LAP:
             bot["time"] = race_time
         bot["node"].visible = absf(wrapf(bot["distance"] - distance, -LAP / 2.0, LAP / 2.0)) < 220.0
         _place(bot["node"], bot["distance"], bot["lane"])
+        bot["node"].rotation.y += bot.get("slide", 0.0)
+        _skid(bot["node"], bot.get("sliding", false) and bot["node"].visible)
 
 func _place_now() -> int:
     var place := 1
@@ -1286,22 +1397,22 @@ func _process(delta: float) -> void:
     if started:
         var input := float(right) - float(left)
         steer = move_toward(steer, input, (3.0 if input != 0.0 else 5.0) * delta)
-        drifting = brake and absf(steer) > 0.3 and speed > 110.0 and not finished
+        drifting = brake and absf(steer) > 0.25 and speed > 60.0 and not finished
         boosting = go and _held("nitro") and nitro > 0.0 and not finished
         if boosting:
             nitro = maxf(nitro - delta / 3.0, 0.0)
-            speed = move_toward(speed, MAX_KMH, 75.0 * delta)
+            speed = move_toward(speed, NITRO_KMH, 80.0 * delta)
         else:
             nitro = minf(nitro + delta / (4.0 if drifting else 14.0), 1.0)
         if boosting:
             pass
         elif drifting:
-            speed = move_toward(speed, 90.0, 45.0 * delta)
+            speed = move_toward(speed, 60.0, 55.0 * delta)
         elif finished or brake:
             speed = move_toward(speed, 0.0, 150.0 * delta)
         elif gas:
             var pull := 62.0 if speed < 120.0 else 36.0 if speed < 230.0 else 20.0 if speed < 320.0 else 12.0
-            speed = move_toward(speed, MAX_KMH, pull * delta)
+            speed = move_toward(speed, MAX_KMH, (pull if speed < MAX_KMH else 40.0) * delta)
         else:
             speed = move_toward(speed, 0.0, 28.0 * delta)
         v = speed / 3.6
@@ -1340,9 +1451,12 @@ func _process(delta: float) -> void:
             var last := lap == total_laps
             _announce_lap("ÚLTIMA VOLTA!" if last else "VOLTA %d/%d" % [lap, total_laps], Color(1.0, 0.82, 0.15) if last else Color.WHITE)
     _place(car, distance, lane)
-    car.rotation.y -= heading * 1.3 + (steer * 0.35 if drifting else 0.0)
+    car.rotation.y -= heading * 1.3 + (steer * 0.6 if drifting else 0.0)
     car.rotation.z = lerpf(car.rotation.z, steer * minf(v / 64.0, 1.4) * 0.07, 8.0 * delta)
     _turn_wheels(v, delta)
+    _skid(car, started and drifting and not finished)
+    smoke.emitting = started and drifting and not finished
+    smoke.position = car.transform * Vector3(0.0, 0.2, 1.5)
     # tranco da batida: a carroceria balança e volta ao normal
     var wobble := sin(Time.get_ticks_msec() / 28.0) * jolt
     car.rotation.z += wobble * 0.09
@@ -1367,6 +1481,10 @@ func _process(delta: float) -> void:
     shake = move_toward(shake, 0.0, 2.8 * delta)
     if podium_nodes.is_empty():
         camera.look_at(look)
+    # acima de 330 km/h a tela treme
+    var over := clampf((speed - 330.0) / 170.0, 0.0, 1.0) if started and not finished and podium_nodes.is_empty() and not menu.visible else 0.0
+    camera.h_offset = randf_range(-1.0, 1.0) * 0.11 * over
+    camera.v_offset = randf_range(-1.0, 1.0) * 0.09 * over
     camera.fov = lerpf(camera.fov, 68.0 + 22.0 * fast, 4.0 * delta)
     speed_label.modulate = Color.WHITE.lerp(Color(1.0, 0.2, 0.1), clampf((speed - 260.0) / 100.0, 0.0, 1.0))
     _move_remote_cars(delta)
@@ -1425,7 +1543,7 @@ func _check_cars() -> void:
             else:
                 other["distance"] -= deep_l
                 other["speed"] = minf(theirs, speed * 0.95)
-            speed = minf(speed + diff * 0.2, MAX_KMH)
+            speed = minf(speed + diff * 0.2, NITRO_KMH)
         _impact(point, strength)
 
 # os adversários também não se atravessam
