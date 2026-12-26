@@ -74,6 +74,38 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: Aplicar assinatura ao preset Android
+        run: |
+          python3 - <<'PYTHON'
+          import os, json, re
+          from pathlib import Path
+
+          p = Path("export_presets.cfg")
+          s = p.read_text()
+          start = s.index("[preset.2.options]")
+          end = s.find("\n[preset.", start + 1)
+          if end < 0:
+              end = len(s)
+
+          block = s[start:end]
+          values = {
+              "keystore/release": os.environ["GODOT_ANDROID_KEYSTORE_RELEASE_PATH"],
+              "keystore/release_user": os.environ["GODOT_ANDROID_KEYSTORE_RELEASE_USER"],
+              "keystore/release_password": os.environ["GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD"],
+          }
+
+          for key, value in values.items():
+              line = key + "=" + json.dumps(value)
+              pattern = r"(?m)^" + re.escape(key) + r"=.*$"
+              if re.search(pattern, block):
+                  block = re.sub(pattern, lambda _: line, block)
+              else:
+                  block += "\n" + line
+
+          p.write_text(s[:start] + block + s[end:])
+          print("Assinatura configurada no preset AAB.")
+          PYTHON
+
       - name: Importar projeto
         run: godot --headless --editor --path . --quit
 
