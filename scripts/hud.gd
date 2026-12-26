@@ -57,7 +57,7 @@ func page(alpha: float) -> VBoxContainer:
     center.size = screen.size
     screen.add_child(center)
     var box := VBoxContainer.new()
-    box.add_theme_constant_override("separation", 10)
+    box.add_theme_constant_override("separation", 8)
     center.add_child(box)
     return box
 
@@ -150,11 +150,8 @@ func resume() -> void:
 
 func table(box: Node, title: String, rows: Array) -> void:
     text(title, 34, box, Color(1, 0.82, 0.15))
-    var scroll := ScrollContainer.new()
-    scroll.custom_minimum_size = Vector2(640, 440)
-    box.add_child(scroll)
     var list := VBoxContainer.new()
-    scroll.add_child(list)
+    box.add_child(list)
     for i in rows.size():
         var row := PanelContainer.new()
         row.add_theme_stylebox_override("panel", style(RED if rows[i][2] else Color(0.08, 0.1, 0.17), 6))
@@ -203,35 +200,3 @@ func podium(title: String, names: Array, next_label: String, action: Callable) -
     screen.add_child(confetti)
     var go_on := button(next_label, screen, action, 360)
     go_on.position = Vector2(v.x / 2 - 180, v.y - 90)
-
-func championship_setup() -> void:
-    var box := page(0.94)
-    text("CAMPEONATO  •  5 CORRIDAS", 40, box, Color(1, 0.82, 0.15))
-    var laps: Array = [2, 3, 3, 3, 5]
-    for r in 5:
-        var h := HBoxContainer.new()
-        box.add_child(h)
-        text("GP %d" % (r + 1), 28, h).custom_minimum_size.x = 160
-        var value := Label.new()
-        var change := func(step: int):
-            laps[r] = clampi(laps[r] + step, 1, 15)
-            value.text = "%d voltas" % laps[r]
-        button("−", h, change.bind(-1), 90)
-        h.add_child(value)
-        value.custom_minimum_size.x = 170
-        value.add_theme_font_size_override("font_size", 26)
-        value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        button("+", h, change.bind(1), 90)
-        change.call(0)
-    var actions := HBoxContainer.new()
-    box.add_child(actions)
-    button("VOLTAR", actions, _leave_setup, 200)
-    button("COMEÇAR", actions, _begin.bind(laps), 310)
-
-func _leave_setup() -> void:
-    clear()
-    game.menu.show()
-
-func _begin(laps: Array) -> void:
-    clear()
-    game.start_championship(laps)
