@@ -29,6 +29,7 @@ var worlds: Dictionary = {}
 var stepping := false
 var load_bar: ProgressBar
 var quality := 1
+var sun: DirectionalLight3D
 var podium_nodes: Array = []
 const POINTS := [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0]
 var bot_level := 1
@@ -90,6 +91,7 @@ func _ready() -> void:
         quality = clampi(int(settings.get_value("g", "quality", 1)), 0, 2)
     apply_quality()
     _build_base()
+    apply_quality()
     for info in NetworkManager.CARS:
         _model_of(info[0])
     _load_track(0)
@@ -276,7 +278,7 @@ func _build_base() -> void:
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
-    var sun := DirectionalLight3D.new()
+    sun = DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-48, -30, 0)
     sun.light_color = Color(1.0, 0.95, 0.86)
     sun.light_energy = 1.4
@@ -384,6 +386,9 @@ func _plant(mesh: Mesh, items: Array, view_range: float, shadows: bool) -> void:
             node.visibility_range_end = view_range
         if not shadows:
             node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        if not mesh.has_meta("fixed"):
+            node.add_to_group("plants")
+            _thin(node)
         add_child(node)
 
 # bola ou cone com superfície irregular, para não parecer brinquedo
@@ -465,7 +470,7 @@ func _forest() -> void:
         step += 1
         await _progress(20.0 + step * 8.0)
         var items: Array = []
-        for i in int(kind[1] * [0.45, 0.75, 1.0][quality]):
+        for i in int(kind[1]):
             var at := rng.randf_range(0.0, LAP)
             var side := 1.0 if rng.randf() < 0.5 else -1.0
             var p := _point(at, side * rng.randf_range(kind[2], kind[3]), 0.0)
@@ -528,6 +533,7 @@ func _forest() -> void:
     torus.rings = 10
     torus.ring_segments = 6
     var tyre := _model([[[torus], _leaf(Color.WHITE)]])
+    tyre.set_meta("fixed", true)
     var stacks: Array = []
     var d := 0.0
     while d < LAP:
@@ -861,22 +867,21 @@ func _build_hud() -> void:
     add_child(menu_light)
 
 func apply_quality() -> void:
-    var view := get_viewport()
-    view.scaling_3d_scale = [0.6, 0.77, 1.0][quality]
-    view.msaa_3d = Viewport.MSAA_2X if quality == 2 else Viewport.MSAA_DISABLED
+    get_viewport().scaling_3d_scale = [0.6, 0.77, 1.0][quality]
     Engine.max_fps = 0
+    if sun:
+        sun.shadow_enabled = quality > 0
+    for node in get_tree().get_nodes_in_group("plants"):
+        _thin(node as MultiMeshInstance3D)
+
+func _thin(node: MultiMeshInstance3D) -> void:
+    node.multimesh.visible_instance_count = int(node.multimesh.instance_count * [0.4, 0.7, 1.0][quality])
 
 func cycle_quality() -> void:
     quality = (quality + 1) % 3
     apply_quality()
     _save_garage()
-    # refaz as pistas guardadas com a nova quantidade de plantas
-    for id in worlds:
-        for node in worlds[id]:
-            node.queue_free()
-    worlds.clear()
-    _load_track(track_id)
-    menu.home()
+    menu.show_quality()
 
 func _rename(value: String) -> void:
     var clean := value.strip_edges()
@@ -1232,56 +1237,23 @@ func _after_race() -> void:
 
 func _open_garage() -> void:
     menu.hide()
-    var v := get_viewport().get_visible_rect().size
+    car.hide()
     garage = Control.new()
-    garage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    garage.set_script(load("res://scripts/garage.gd"))
+    garage.set("game", self)
     hud.add_child(garage)
-    var box := VBoxContainer.new()
-    box.position = Vector2(50, 40)
-    box.add_theme_constant_override("separation", 18)
-    garage.add_child(box)
-    _title("GARAGEM", 60, Color.WHITE, box)
-    var row := HBoxContainer.new()
-    box.add_child(row)
-    _button("◀", row, _pick.bind(-1, -1), 90)
-    car_label = _title("", 34, Color.WHITE, row)
-    car_label.custom_minimum_size.x = 250
-    car_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    _button("▶", row, _pick.bind(1, -1), 90)
-    _title("COR", 26, Color.WHITE, box)
-    var grid := GridContainer.new()
-    grid.columns = 4
-    box.add_child(grid)
-    for i in COLORS.size():
-        var b := Button.new()
-        b.text = "ORIGINAL" if i == 0 else ""
-        b.custom_minimum_size = Vector2(105, 80)
-        var st := StyleBoxFlat.new()
-        st.bg_color = Color(0.2, 0.22, 0.28) if i == 0 else COLORS[i]
-        st.set_corner_radius_all(16)
-        st.set_border_width_all(3)
-        st.border_color = Color.WHITE
-        for state in ["normal", "hover", "pressed"]:
-            b.add_theme_stylebox_override(state, st)
-        b.pressed.connect(_pick.bind(0, i))
-        grid.add_child(b)
-    _button("PRONTO", box, _close_garage, 430)
-    _pick(0, -1)
 
-func _pick(step: int, color: int) -> void:
-    NetworkManager.car_id = posmod(NetworkManager.car_id + step, NetworkManager.CARS.size())
-    if color >= 0:
-        NetworkManager.color_id = color
-    car_label.text = NetworkManager.CARS[NetworkManager.car_id][1]
+func _close_garage() -> void:
+    _save_garage()
+    garage.set_process(false)
+    garage.queue_free()
+    _clear_podium()
+    camera.far = 1300.0
     car.queue_free()
     car = _build_car(NetworkManager.car_id, NetworkManager.color_id)
     add_child(car)
     _setup_wheels()
     _place(car, distance, lane)
-
-func _close_garage() -> void:
-    _save_garage()
-    garage.queue_free()
     _show_menu()
 
 func _on_net_start(laps: int) -> void:

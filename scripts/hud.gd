@@ -7,6 +7,7 @@ var pause_button: Button
 var tower: Array = []
 var font: Font
 var wait := 0.0
+var panels: Dictionary = {}
 
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
@@ -71,7 +72,9 @@ func _process(delta: float) -> void:
     queue_redraw()
 
 func panel(rect: Rect2, color: Color = Color(0.02, 0.03, 0.06, 0.78)) -> void:
-    draw_style_box(style(color), rect)
+    if not panels.has(color):
+        panels[color] = style(color)
+    draw_style_box(panels[color], rect)
 
 func write(pos: Vector2, value: String, size_px: int, color: Color = Color.WHITE, width: float = -1.0, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> void:
     draw_string(font, pos, value, align, width, size_px, color)

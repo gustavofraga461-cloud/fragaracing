@@ -10,6 +10,11 @@ var track := 0
 var laps := 3
 var level := 1
 var cup_laps: Array = [2, 3, 3, 3, 3]
+var screen_name := ""
+var laps_text: Label
+var cup_texts: Array = []
+var quality_button: Button
+var maps: Dictionary = {}
 
 func _ready() -> void:
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -60,7 +65,7 @@ func block(rect: Rect2, color: Color, parent: Node) -> ColorRect:
     parent.add_child(r)
     return r
 
-func fresh(dim: float) -> Vector2:
+func fresh(dim: float, fade_in: bool = true) -> Vector2:
     if is_instance_valid(page):
         page.queue_free()
     page = Control.new()
@@ -69,11 +74,15 @@ func fresh(dim: float) -> Vector2:
     add_child(page)
     if dim > 0.0:
         block(Rect2(Vector2.ZERO, v), Color(0.015, 0.02, 0.045, dim), page)
-    page.modulate.a = 0.0
-    page.create_tween().tween_property(page, "modulate:a", 1.0, 0.25)
+    # com a tela coberta, o 3D não precisa ser desenhado
+    get_viewport().disable_3d = dim >= 1.0
+    if fade_in:
+        page.modulate.a = 0.0
+        page.create_tween().tween_property(page, "modulate:a", 1.0, 0.18)
     return v
 
 func home() -> void:
+    screen_name = ""
     var v := fresh(0.0)
     var fade := Gradient.new()
     fade.offsets = PackedFloat32Array([0.0, 0.3, 0.55, 1.0])
@@ -111,13 +120,14 @@ func home() -> void:
         block(Rect2(20, 20, 46, 6), Color.WHITE if i == 0 else RED, b)
         label(items[i][0], 30, Vector2(20, 46), b)
         label(items[i][1], 17, Vector2(20, 100), b, Color(0.85, 0.88, 0.96))
-    button("GRÁFICOS: %s" % ["LEVE", "MÉDIO", "ALTO"][game.quality], Rect2(v.x - 640, 34, 280, 62), page, game.cycle_quality)
+    quality_button = button("GRÁFICOS: %s" % ["LEVE", "MÉDIO", "ALTO"][game.quality], Rect2(v.x - 640, 34, 280, 62), page, game.cycle_quality)
     label("Carros: Comrade1280 e Han66st (CC BY 4.0)", 14, Vector2(36, v.y - 30), page, Color(0.6, 0.65, 0.75))
 
 func draw_map(map: Control, id: int) -> void:
+    if not maps.has(id):
+        maps[id] = game.curve_for(id).get_baked_points()
     var pts := PackedVector2Array()
-    var curve: Curve3D = game.curve_for(id)
-    for p in curve.get_baked_points():
+    for p in maps[id]:
         pts.append((Vector2(p.x, p.z) + Vector2(270, 270)) / 540.0 * map.size)
     map.draw_polyline(pts, Color(1, 1, 1, 0.95), 6.0, true)
     map.draw_circle(pts[0], 8.0, RED)
@@ -131,18 +141,20 @@ func minimap(rect: Rect2, id: int, parent: Node) -> void:
     parent.add_child(map)
 
 func header(title: String) -> Vector2:
-    var v := fresh(0.93)
+    var v := fresh(1.0, screen_name != title)
+    screen_name = title
     block(Rect2(36, 34, 10, 56), RED, page)
     label(title, 42, Vector2(62, 30), page)
     button("✕  VOLTAR", Rect2(v.x - 236, 30, 200, 64), page, home)
     return v
 
-func stepper(rect: Rect2, value: String, down: Callable, up: Callable, parent: Node) -> void:
+func stepper(rect: Rect2, value: String, down: Callable, up: Callable, parent: Node) -> Label:
     button("−", Rect2(rect.position, Vector2(64, rect.size.y)), parent, down)
     var l := label(value, 24, rect.position + Vector2(64, 14), parent)
     l.size.x = rect.size.x - 128
     l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     button("+", Rect2(rect.position + Vector2(rect.size.x - 64, 0), Vector2(64, rect.size.y)), parent, up)
+    return l
 
 func level_row(v: Vector2, again: Callable) -> void:
     label("NÍVEL DOS RIVAIS", 20, Vector2(36, v.y - 150), page, GOLD)
@@ -161,7 +173,7 @@ func quick() -> void:
         minimap(Rect2(16, 20, w - 32, 200), i, card)
         label(NAMES[i], 22, Vector2(20, 244), card, GOLD if i == track else Color.WHITE)
     label("VOLTAS", 20, Vector2(36, 450), page, GOLD)
-    stepper(Rect2(36, 484, 300, 64), str(laps), change_laps.bind(-1), change_laps.bind(1), page)
+    laps_text = stepper(Rect2(36, 484, 300, 64), str(laps), change_laps.bind(-1), change_laps.bind(1), page)
     level_row(v, quick)
     button("LARGAR  ▶", Rect2(v.x - 376, v.y - 122, 340, 86), page, start_quick, RED)
 
@@ -171,10 +183,11 @@ func pick_track(id: int) -> void:
 
 func change_laps(step: int) -> void:
     laps = clampi(laps + step, 1, 20)
-    quick()
+    laps_text.text = str(laps)
 
 func cup() -> void:
     var v := header("CAMPEONATO")
+    cup_texts.clear()
     var w := (v.x - 72.0 - 4 * 14.0) / 5.0
     for i in 5:
         var card := Panel.new()
@@ -185,13 +198,17 @@ func cup() -> void:
         label("ETAPA %d" % (i + 1), 18, Vector2(18, 14), card, RED)
         label(NAMES[i], 22, Vector2(18, 40), card)
         minimap(Rect2(16, 84, w - 32, 190), i, card)
-        stepper(Rect2(10, 296, w - 20, 64), "%d v." % cup_laps[i], change_cup.bind(i, -1), change_cup.bind(i, 1), card)
+        var value := stepper(Rect2(10, 296, w - 20, 64), "%d v." % cup_laps[i], change_cup.bind(i, -1), change_cup.bind(i, 1), card)
+        cup_texts.append(value)
     level_row(v, cup)
     button("COMEÇAR  ▶", Rect2(v.x - 376, v.y - 122, 340, 86), page, start_cup, RED)
 
 func change_cup(i: int, step: int) -> void:
     cup_laps[i] = clampi(cup_laps[i] + step, 1, 15)
-    cup()
+    cup_texts[i].text = "%d v." % cup_laps[i]
+
+func show_quality() -> void:
+    quality_button.text = "GRÁFICOS: %s" % ["LEVE", "MÉDIO", "ALTO"][game.quality]
 
 func start_quick() -> void:
     game.start_quick(track, laps, level)
