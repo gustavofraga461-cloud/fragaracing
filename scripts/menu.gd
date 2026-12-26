@@ -111,6 +111,7 @@ func home() -> void:
         block(Rect2(20, 20, 46, 6), Color.WHITE if i == 0 else RED, b)
         label(items[i][0], 30, Vector2(20, 46), b)
         label(items[i][1], 17, Vector2(20, 100), b, Color(0.85, 0.88, 0.96))
+    button("GRÁFICOS: %s" % ["LEVE", "MÉDIO", "ALTO"][game.quality], Rect2(v.x - 640, 34, 280, 62), page, game.cycle_quality)
     label("Carros: Comrade1280 e Han66st (CC BY 4.0)", 14, Vector2(36, v.y - 30), page, Color(0.6, 0.65, 0.75))
 
 func draw_map(map: Control, id: int) -> void:

@@ -25,13 +25,17 @@ var ui: Control
 var countdown := -1.0
 var track_id := 0
 var champ: Dictionary = {}
-var world_nodes: Array = []
+var worlds: Dictionary = {}
+var stepping := false
+var load_bar: ProgressBar
+var quality := 1
 var podium_nodes: Array = []
 const POINTS := [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0]
 var bot_level := 1
 var models: Dictionary = {}
 var paint_shader: Shader
 var hill_shader: Shader
+const GP_NAMES := ["GP BRASIL", "GP ITÁLIA", "GP JAPÃO", "GP ESPANHA", "GP CANADÁ"]
 const DRIVERS := ["Silva", "Rocha", "Costa", "Lima", "Souza", "Alves", "Moraes", "Teixeira", "Duarte", "Prado", "Vidal", "Nunes", "Barros", "Reis"]
 # comprimento e largura de cada carro, na ordem da garagem
 const SIZES := [[4.24, 1.89], [3.91, 1.77], [4.36, 1.94], [3.95, 1.74], [3.25, 1.61], [4.38, 1.95], [5.18, 2.07], [3.94, 1.96], [4.61, 1.87], [4.3, 2.01]]
@@ -81,8 +85,11 @@ var touches: Dictionary = {}
 var remote_cars: Dictionary = {}
 
 func _ready() -> void:
-    Engine.max_fps = 60
-    get_viewport().scaling_3d_scale = 0.75
+    var settings := ConfigFile.new()
+    if settings.load("user://garage.cfg") == OK:
+        quality = clampi(int(settings.get_value("g", "quality", 1)), 0, 2)
+    apply_quality()
+    _build_base()
     for info in NetworkManager.CARS:
         _model_of(info[0])
     _load_track(0)
@@ -117,16 +124,19 @@ func _ready() -> void:
     NetworkManager.race_started.connect(_on_net_start)
 
 func _load_track(id: int) -> void:
-    if not world_nodes.is_empty() and id == track_id:
-        return
+    if worlds.has(track_id):
+        for node in worlds[track_id]:
+            node.visible = false
     track_id = id
-    for node in world_nodes:
-        node.queue_free()
-    var before := get_child_count()
     _build_track()
-    _build_world()
-    world_nodes = get_children().slice(before)
     NetworkManager.track_len = LAP
+    if worlds.has(id):
+        for node in worlds[id]:
+            node.visible = true
+        return
+    var before := get_child_count()
+    await _build_world()
+    worlds[id] = get_children().slice(before)
 
 # os 5 circuitos são variações do mesmo desenho: espelhado e no sentido contrário
 func _layout(id: int) -> Array:
@@ -178,7 +188,7 @@ func _mat(c: Color, metal: float = 0.0, rough: float = 0.85) -> StandardMaterial
     m.roughness = rough
     return m
 
-func _ribbon(a: float, b: float, ya: float, yb: float, c1: Color, c2: Color) -> void:
+func _ribbon(a: float, b: float, ya: float, yb: float, c1: Color, c2: Color) -> MeshInstance3D:
     var st := SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     var s := 0.0
@@ -187,11 +197,14 @@ func _ribbon(a: float, b: float, ya: float, yb: float, c1: Color, c2: Color) -> 
         var e := minf(s + 4.0, LAP)
         var p := [_point(s, a, ya), _point(e, a, ya), _point(e, b, yb), _point(s, b, yb)]
         st.set_color(c1 if n % 2 == 0 else c2)
+        var uv := [Vector2(a, s), Vector2(a, e), Vector2(b, e), Vector2(b, s)]
         for i in [0, 1, 2, 0, 2, 3]:
+            st.set_uv(uv[i] * 0.2)
             st.add_vertex(p[i])
         s += 4.0
         n += 1
     st.generate_normals()
+    st.generate_tangents()
     var mi := MeshInstance3D.new()
     mi.mesh = st.commit()
     var m := _mat(Color.WHITE)
@@ -199,6 +212,34 @@ func _ribbon(a: float, b: float, ya: float, yb: float, c1: Color, c2: Color) -> 
     m.cull_mode = BaseMaterial3D.CULL_DISABLED
     mi.material_override = m
     add_child(mi)
+    return mi
+
+# textura pronta na hora (sem gerar em segundo plano, que fazia a tela piscar)
+func _noise_image(size: Vector2i, frequency: float, colors: Gradient) -> Image:
+    var noise := FastNoiseLite.new()
+    noise.frequency = frequency
+    noise.fractal_octaves = 4
+    var img := noise.get_seamless_image(size.x, size.y)
+    img.convert(Image.FORMAT_RGBA8)
+    for y in size.y:
+        for x in size.x:
+            img.set_pixel(x, y, colors.sample(img.get_pixel(x, y).r))
+    return img
+
+func _texture_road(road: MeshInstance3D) -> void:
+    var grain := Gradient.new()
+    grain.set_color(0, Color(0.6, 0.6, 0.6))
+    grain.set_color(1, Color(1.45, 1.45, 1.45))
+    var img := _noise_image(Vector2i(256, 256), 0.3, grain)
+    var bump := img.duplicate() as Image
+    bump.bump_map_to_normal_map(3.0)
+    img.generate_mipmaps()
+    bump.generate_mipmaps(true)
+    var mat := road.material_override as StandardMaterial3D
+    mat.albedo_texture = ImageTexture.create_from_image(img)
+    mat.normal_enabled = true
+    mat.normal_texture = ImageTexture.create_from_image(bump)
+    mat.roughness = 0.72
 
 func _scatter(mesh: Mesh, mat: Material, list: Array) -> void:
     var mm := MultiMesh.new()
@@ -212,7 +253,7 @@ func _scatter(mesh: Mesh, mat: Material, list: Array) -> void:
     node.material_override = mat
     add_child(node)
 
-func _build_world() -> void:
+func _build_base() -> void:
     var env := Environment.new()
     var sky_mat := ProceduralSkyMaterial.new()
     sky_mat.sky_top_color = Color(0.1, 0.36, 0.8)
@@ -221,22 +262,13 @@ func _build_world() -> void:
     env.background_mode = Environment.BG_SKY
     env.sky = Sky.new()
     env.sky.sky_material = sky_mat
-    var clouds := FastNoiseLite.new()
-    clouds.frequency = 0.008
-    clouds.fractal_octaves = 5
     var puff := Gradient.new()
-    puff.offsets = PackedFloat32Array([0.48, 0.75])
+    puff.offsets = PackedFloat32Array([0.55, 0.82])
     puff.colors = PackedColorArray([Color(0, 0, 0, 0), Color(1, 1, 1, 0.85)])
-    var cover := NoiseTexture2D.new()
-    cover.width = 1024
-    cover.height = 512
-    cover.seamless = true
-    cover.noise = clouds
-    cover.color_ramp = puff
-    sky_mat.sky_cover = cover
+    sky_mat.sky_cover = ImageTexture.create_from_image(_noise_image(Vector2i(512, 256), 0.012, puff))
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.ambient_light_energy = 1.25
-    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.tonemap_mode = Environment.TONE_MAPPER_ACES
     env.fog_enabled = true
     env.fog_light_color = Color(0.68, 0.79, 0.92)
     env.fog_density = 0.0014
@@ -261,9 +293,17 @@ func _build_world() -> void:
     ground.material_override = _grass()
     add_child(ground)
 
+func _progress(value: float) -> void:
+    if stepping:
+        if is_instance_valid(load_bar):
+            load_bar.value = value
+        await get_tree().process_frame
+
+func _build_world() -> void:
     var asphalt := Color(0.045, 0.047, 0.052)
     var white := Color(0.85, 0.85, 0.85)
-    _ribbon(-7.0, 7.0, 0.0, 0.0, asphalt, asphalt)
+    _texture_road(_ribbon(-7.0, 7.0, 0.0, 0.0, asphalt, asphalt))
+    await _progress(20.0)
     for side in [-1.0, 1.0]:
         _ribbon(side * 6.6, side * 6.4, 0.015, 0.015, white, white)
         _ribbon(side * 7.0, side * 8.0, 0.02, 0.02, Color(0.6, 0.02, 0.02), white)
@@ -272,8 +312,10 @@ func _build_world() -> void:
 
     var rng := RandomNumberGenerator.new()
     rng.seed = 7
-    _forest()
+    await _forest()
+    await _progress(85.0)
     _decorate(rng)
+    await _progress(95.0)
     var dark := _mat(Color(0.02, 0.02, 0.02))
     var light := _mat(Color(0.95, 0.95, 0.95))
     var line := Node3D.new()
@@ -301,20 +343,14 @@ func _build_world() -> void:
             _box(arch, Vector3(x, 2.8, 0), Vector3(0.4, 5.6, 0.4), _mat(Color(0.1, 0.1, 0.12), 0.7, 0.4))
 
 func _grass() -> StandardMaterial3D:
-    var noise := FastNoiseLite.new()
-    noise.frequency = 0.035
-    noise.fractal_octaves = 5
     var ramp := Gradient.new()
     ramp.set_color(0, Color(0.07, 0.17, 0.04))
     ramp.set_color(1, Color(0.36, 0.47, 0.14))
     ramp.add_point(0.45, Color(0.13, 0.27, 0.06))
     ramp.add_point(0.72, Color(0.24, 0.36, 0.09))
-    var tex := NoiseTexture2D.new()
-    tex.width = 256
-    tex.height = 256
-    tex.seamless = true
-    tex.noise = noise
-    tex.color_ramp = ramp
+    var img := _noise_image(Vector2i(256, 256), 0.035, ramp)
+    img.generate_mipmaps()
+    var tex := ImageTexture.create_from_image(img)
     var m := _mat(Color.WHITE, 0.0, 1.0)
     m.albedo_texture = tex
     m.uv1_scale = Vector3(22, 22, 1)
@@ -424,9 +460,12 @@ func _forest() -> void:
     var petals := [Color(1.0, 0.8, 0.05), Color(0.9, 0.15, 0.1), Color(0.9, 0.9, 0.95), Color(0.55, 0.25, 0.85)]
     # malha, quantidade, distância mín., máx., tamanho mín., máx., alcance, sombra
     var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 0.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 0.0, false], [pine, 750, 60.0, 150.0, 1.3, 2.3, 0.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
+    var step := 0
     for kind in kinds:
+        step += 1
+        await _progress(20.0 + step * 8.0)
         var items: Array = []
-        for i in int(kind[1]):
+        for i in int(kind[1] * [0.45, 0.75, 1.0][quality]):
             var at := rng.randf_range(0.0, LAP)
             var side := 1.0 if rng.randf() < 0.5 else -1.0
             var p := _point(at, side * rng.randf_range(kind[2], kind[3]), 0.0)
@@ -821,6 +860,24 @@ func _build_hud() -> void:
     menu_light.omni_range = 11.0
     add_child(menu_light)
 
+func apply_quality() -> void:
+    var view := get_viewport()
+    view.scaling_3d_scale = [0.6, 0.77, 1.0][quality]
+    view.msaa_3d = Viewport.MSAA_2X if quality == 2 else Viewport.MSAA_DISABLED
+    Engine.max_fps = 0
+
+func cycle_quality() -> void:
+    quality = (quality + 1) % 3
+    apply_quality()
+    _save_garage()
+    # refaz as pistas guardadas com a nova quantidade de plantas
+    for id in worlds:
+        for node in worlds[id]:
+            node.queue_free()
+    worlds.clear()
+    _load_track(track_id)
+    menu.home()
+
 func _rename(value: String) -> void:
     var clean := value.strip_edges()
     NetworkManager.player_name = clean if not clean.is_empty() else "Piloto"
@@ -831,6 +888,7 @@ func _save_garage() -> void:
     cfg.set_value("g", "car", NetworkManager.car_id)
     cfg.set_value("g", "color", NetworkManager.color_id)
     cfg.set_value("g", "name", NetworkManager.player_name)
+    cfg.set_value("g", "quality", quality)
     cfg.save("user://garage.cfg")
 
 func _title(text_value: String, size: int, color: Color, box: Node) -> Label:
@@ -991,12 +1049,14 @@ func start_quick(id: int, laps: int, level: int) -> void:
 # mostra "carregando" antes de montar a pista, para não parecer travado
 func _load_and_start(id: int) -> void:
     _clear_podium()
-    if id != track_id:
-        var box: VBoxContainer = ui.page(1.0)
-        ui.text("CARREGANDO PISTA...", 40, box)
-        await get_tree().process_frame
-        await get_tree().process_frame
+    if worlds.has(id):
         _load_track(id)
+    else:
+        load_bar = ui.loading(GP_NAMES[id], total_laps, id)
+        stepping = true
+        await get_tree().process_frame
+        await _load_track(id)
+        stepping = false
         ui.clear()
     _start_race()
 
@@ -1032,7 +1092,7 @@ func _build_podium(top: Array) -> void:
         winner.create_tween().set_loops().tween_property(winner, "rotation:y", TAU, 9.0).as_relative()
     camera.fov = 62.0
     camera.position = _point(43.0, 0.0, 4.2)
-    camera.look_at(_point(30.0, 0.0, 1.2))
+    camera.look_at(_point(30.0, -3.0, 1.2))
 
 func _bend(s: float) -> float:
     return wrapf(_yaw(s - 4.0) - _yaw(s + 4.0), -PI, PI) / 8.0
@@ -1097,9 +1157,9 @@ func _finish() -> void:
     if champ:
         for i in order.size():
             champ["points"][names[i]] = champ["points"].get(names[i], 0) + POINTS[mini(i, 14)]
-        ui.podium("VOCÊ TERMINOU EM %dº" % place, names, "VER TABELA", _show_table)
+        ui.results(order, place, "VER TABELA", _show_table)
     else:
-        ui.podium("VITÓRIA!" if place == 1 else "VOCÊ TERMINOU EM %dº" % place, names, "CONTINUAR", _after_race)
+        ui.results(order, place, "CONTINUAR", _after_race)
 
 func _show_table() -> void:
     var ranking: Array = champ["points"].keys()
@@ -1115,15 +1175,49 @@ func _next_round() -> void:
     _race_round()
 
 func _champions(ranking: Array) -> void:
-    var cars: Array = []
-    for n in ranking.slice(0, 3):
-        var index := DRIVERS.find(n)
-        cars.append({"car": NetworkManager.car_id if index < 0 else (index + 1) % NetworkManager.CARS.size(), "color": NetworkManager.color_id if index < 0 else 1 + index % 7})
-    for node in podium_nodes:
-        node.queue_free()
-    podium_nodes.clear()
-    _build_podium(cars)
-    ui.podium("CAMPEÃO: %s" % ranking[0], ranking, "VOLTAR AO MENU", quit_race)
+    var who: String = ranking[0]
+    var index := DRIVERS.find(who)
+    var model: int = NetworkManager.car_id if index < 0 else (index + 1) % NetworkManager.CARS.size()
+    var color: int = NetworkManager.color_id if index < 0 else 1 + index % 7
+    _clear_podium()
+    car.hide()
+    var base := Node3D.new()
+    add_child(base)
+    base.position = _point(30.0, 0.0, 0.0)
+    base.rotation.y = _yaw(30.0)
+    podium_nodes.append(base)
+    var gold := _mat(Color(1.0, 0.68, 0.12), 1.0, 0.22)
+    _part(base, _cone(4.2, 4.0, 0.5, 40), Vector3(0, 0.25, 0), _mat(Color(0.04, 0.04, 0.06), 0.8, 0.2))
+    _part(base, _cone(4.4, 4.4, 0.12, 40), Vector3(0, 0.08, 0), gold)
+    var winner := _build_car(model, color)
+    base.add_child(winner)
+    winner.position = Vector3(0, 0.5, 0)
+    winner.create_tween().set_loops().tween_property(winner, "rotation:y", TAU, 10.0).as_relative()
+    # troféu
+    var cup := Node3D.new()
+    base.add_child(cup)
+    cup.position = Vector3(-4.0, 0.0, 4.0)
+    _part(cup, _cone(0.6, 0.45, 0.5, 24), Vector3(0, 0.25, 0), _mat(Color(0.05, 0.03, 0.02), 0.3, 0.3))
+    _part(cup, _cone(0.14, 0.14, 0.7, 16), Vector3(0, 0.85, 0), gold)
+    _part(cup, _cone(0.22, 0.75, 1.0, 28), Vector3(0, 1.7, 0), gold)
+    for x in [-0.66, 0.66]:
+        var ring := TorusMesh.new()
+        ring.inner_radius = 0.22
+        ring.outer_radius = 0.32
+        _part(cup, ring, Vector3(x, 1.8, 0), gold).rotation.x = PI / 2.0
+    cup.create_tween().set_loops().tween_property(cup, "rotation:y", TAU, 6.0).as_relative()
+    camera.fov = 52.0
+    camera.position = _point(41.0, -1.0, 4.0)
+    camera.look_at(_point(29.0, 0.6, 1.2))
+    ui.champion(who, int(champ["points"][who]), "VOLTAR AO MENU", quit_race)
+
+func _part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material) -> MeshInstance3D:
+    var mi := MeshInstance3D.new()
+    mi.mesh = mesh
+    mi.position = pos
+    mi.material_override = mat
+    parent.add_child(mi)
+    return mi
 
 func _after_race() -> void:
     _clear_podium()

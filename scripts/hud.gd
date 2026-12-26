@@ -165,38 +165,111 @@ func table(box: Node, title: String, rows: Array) -> void:
         n.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
         text(str(rows[i][1]), 22, h).custom_minimum_size.x = 110
 
-## Nomes do top 3 sobre o pódio 3D.
-func podium(title: String, names: Array, next_label: String, action: Callable) -> void:
+func _fill_screen() -> Vector2:
     clear()
     var v := get_viewport_rect().size
     screen = Control.new()
     screen.size = v
     add_child(screen)
-    var head := text(title, 54, screen, Color(1, 0.82, 0.15))
-    head.size = Vector2(v.x, 70)
-    head.position.y = 20
-    var medals := [Color(1, 0.8, 0.1), Color(0.8, 0.83, 0.9), Color(0.85, 0.5, 0.2)]
-    var spots := [0.5, 0.25, 0.75]
-    for i in mini(names.size(), 3):
-        var card := PanelContainer.new()
-        card.add_theme_stylebox_override("panel", style(Color(0.02, 0.03, 0.06, 0.9)))
-        card.custom_minimum_size.x = 250
-        card.position = Vector2(v.x * spots[i] - 125, v.y + 40)
-        screen.add_child(card)
-        text("%dº  %s" % [i + 1, names[i]], 28, card, medals[i])
-        card.create_tween().tween_property(card, "position:y", v.y * 0.68, 0.6).set_delay(0.3 + (2 - i) * 0.5).set_trans(Tween.TRANS_BACK)
-    var confetti := CPUParticles2D.new()
-    confetti.position = Vector2(v.x / 2, -20)
-    confetti.amount = 120
-    confetti.lifetime = 4.0
-    confetti.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-    confetti.emission_rect_extents = Vector2(v.x / 2, 4)
-    confetti.gravity = Vector2(0, 140)
-    confetti.scale_amount_min = 6.0
-    confetti.scale_amount_max = 12.0
-    confetti.color = Color(1, 0.3, 0.2)
-    confetti.hue_variation_min = -1.0
-    confetti.hue_variation_max = 1.0
-    screen.add_child(confetti)
+    return v
+
+func _rect(rect: Rect2, color: Color) -> ColorRect:
+    var r := ColorRect.new()
+    r.position = rect.position
+    r.size = rect.size
+    r.color = color
+    r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    screen.add_child(r)
+    return r
+
+func _burst(pos: Vector2, color: Color, amount: int, once: bool) -> CPUParticles2D:
+    var p := CPUParticles2D.new()
+    p.position = pos
+    p.amount = amount
+    p.lifetime = 2.2 if once else 4.0
+    p.explosiveness = 0.95 if once else 0.0
+    p.spread = 180.0 if once else 20.0
+    p.direction = Vector2(0, -1) if once else Vector2(0, 1)
+    p.initial_velocity_min = 90.0
+    p.initial_velocity_max = 260.0
+    p.gravity = Vector2(0, 160)
+    p.scale_amount_min = 4.0
+    p.scale_amount_max = 9.0
+    p.color = color
+    screen.add_child(p)
+    return p
+
+## Fim de uma corrida: faixa quadriculada e tabela de chegada ao lado.
+func results(order: Array, place: int, next_label: String, action: Callable) -> void:
+    var v := _fill_screen()
+    for i in int(v.x / 36.0) + 1:
+        for j in 2:
+            _rect(Rect2(i * 36, j * 18, 36, 18), Color.WHITE if (i + j) % 2 == 0 else Color.BLACK)
+    var card := PanelContainer.new()
+    card.add_theme_stylebox_override("panel", style(Color(0.02, 0.03, 0.06, 0.9), 18))
+    card.position = Vector2(v.x + 20, 60)
+    card.custom_minimum_size = Vector2(430, 0)
+    screen.add_child(card)
+    var box := VBoxContainer.new()
+    card.add_child(box)
+    text("BANDEIRADA", 22, box, Color(0.7, 0.8, 0.95))
+    text("VOCÊ VENCEU!" if place == 1 else "%dº LUGAR" % place, 52, box, Color(1, 0.82, 0.15) if place == 1 else Color.WHITE)
+    for i in order.size():
+        var row := PanelContainer.new()
+        row.add_theme_stylebox_override("panel", style(RED if order[i]["me"] else Color(0.08, 0.1, 0.17), 6))
+        box.add_child(row)
+        var line := HBoxContainer.new()
+        row.add_child(line)
+        text("%d" % (i + 1), 20, line).custom_minimum_size.x = 40
+        var n := text(str(order[i]["name"]), 20, line)
+        n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        n.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+        var time: float = order[i]["time"]
+        var info := "%02d:%05.2f" % [int(time / 60.0), fmod(time, 60.0)] if time > 0.0 else "+%d m" % maxi(int(order[0]["dist"] - order[i]["dist"]), 0)
+        text(info, 20, line)
+    card.create_tween().tween_property(card, "position:x", v.x - 466, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
     var go_on := button(next_label, screen, action, 360)
-    go_on.position = Vector2(v.x / 2 - 180, v.y - 90)
+    go_on.position = Vector2(40, v.y - 96)
+
+## Fim do campeonato: tela dourada, troféu e fogos.
+func champion(who: String, points: int, next_label: String, action: Callable) -> void:
+    var v := _fill_screen()
+    var gold := Color(1.0, 0.8, 0.15)
+    _rect(Rect2(0, 0, v.x, 210), Color(0.02, 0.015, 0.0, 0.82))
+    _rect(Rect2(0, 210, v.x, 6), gold)
+    _rect(Rect2(0, v.y - 120, v.x, 120), Color(0.02, 0.015, 0.0, 0.82))
+    _rect(Rect2(0, v.y - 126, v.x, 6), gold)
+    var lines := [["★  CAMPEÃO DA TEMPORADA  ★", 34, 16], [who.to_upper(), 92, 60], ["%d PONTOS  •  5 GPs" % points, 26, 170]]
+    for data in lines:
+        var l := text(data[0], data[1], screen, gold if data[1] != 92 else Color.WHITE)
+        l.size.x = v.x
+        l.position.y = data[2]
+        l.modulate.a = 0.0
+        l.create_tween().tween_property(l, "modulate:a", 1.0, 0.8).set_delay(data[2] / 200.0)
+    var rain := _burst(Vector2(v.x / 2, -10), gold, 90, false)
+    rain.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+    rain.emission_rect_extents = Vector2(v.x / 2, 4)
+    var colors := [gold, Color(1, 0.3, 0.2), Color(0.3, 0.8, 1.0), Color.WHITE]
+    for i in 4:
+        _burst(Vector2(v.x * (0.12 + 0.25 * i), v.y * (0.38 if i % 2 == 0 else 0.5)), colors[i], 60, true)
+    var go_on := button(next_label, screen, action, 380)
+    go_on.position = Vector2(v.x / 2 - 190, v.y - 92)
+
+## Tela de carregamento com o nome do GP e o desenho da pista.
+func loading(title: String, laps: int, id: int) -> ProgressBar:
+    var v := _fill_screen()
+    _rect(Rect2(Vector2.ZERO, v), Color(0.015, 0.02, 0.045))
+    _rect(Rect2(70, v.y * 0.3, 10, 150), RED)
+    var head := text(title, 64, screen)
+    head.position = Vector2(104, v.y * 0.3)
+    var sub := text("%d VOLTAS  •  PREPARANDO O CIRCUITO" % laps, 24, screen, Color(0.65, 0.75, 0.9))
+    sub.position = Vector2(108, v.y * 0.3 + 100)
+    game.menu.minimap(Rect2(v.x - 500, v.y * 0.18, 420, 420), id, screen)
+    var bar := ProgressBar.new()
+    bar.show_percentage = false
+    bar.position = Vector2(70, v.y - 90)
+    bar.size = Vector2(v.x - 140, 12)
+    bar.add_theme_stylebox_override("background", style(Color(1, 1, 1, 0.1), 6))
+    bar.add_theme_stylebox_override("fill", style(RED, 6))
+    screen.add_child(bar)
+    return bar
