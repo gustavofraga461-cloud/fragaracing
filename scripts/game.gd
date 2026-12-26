@@ -21,6 +21,14 @@ var bang: AudioStreamPlayer
 var shake := 0.0
 var jolt := 0.0
 var on_rail := false
+var ui: Control
+var countdown := -1.0
+var track_id := 0
+var champ: Dictionary = {}
+var world_nodes: Array = []
+var podium_nodes: Array = []
+const POINTS := [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0]
+const DRIVERS := ["Silva", "Rocha", "Costa", "Lima", "Souza", "Alves", "Moraes", "Teixeira", "Duarte", "Prado", "Vidal", "Nunes", "Barros", "Reis"]
 # comprimento e largura de cada carro, na ordem da garagem
 const SIZES := [[4.24, 1.89], [3.91, 1.77], [4.36, 1.94], [3.95, 1.74], [3.25, 1.61], [4.38, 1.95], [5.18, 2.07], [3.94, 1.96], [4.61, 1.87], [4.3, 2.01]]
 var bots: Array = []
@@ -70,9 +78,8 @@ var remote_cars: Dictionary = {}
 
 func _ready() -> void:
     Engine.max_fps = 60
-    get_viewport().scaling_3d_scale = 0.8
-    _build_track()
-    _build_world()
+    get_viewport().scaling_3d_scale = 0.75
+    _load_track(0)
     _make_effects()
     engine_sound = _make_engine()
     my_engine = AudioStreamPlayer.new()
@@ -85,6 +92,7 @@ func _ready() -> void:
     if cfg.load("user://garage.cfg") == OK:
         NetworkManager.car_id = clampi(int(cfg.get_value("g", "car", 0)), 0, NetworkManager.CARS.size() - 1)
         NetworkManager.color_id = clampi(int(cfg.get_value("g", "color", 0)), 0, COLORS.size() - 1)
+        NetworkManager.player_name = str(cfg.get_value("g", "name", NetworkManager.player_name))
     car = _build_car(NetworkManager.car_id, NetworkManager.color_id)
     add_child(car)
     camera = Camera3D.new()
@@ -94,17 +102,41 @@ func _ready() -> void:
     camera.current = true
     _setup_wheels()
     _place(car, 0.0, 0.0)
-    NetworkManager.track_len = LAP
+    ui = Control.new()
+    ui.set_script(load("res://scripts/hud.gd"))
+    ui.set("game", self)
+    hud.add_child(ui)
     _show_menu()
     NetworkManager.players_changed.connect(_sync_remote_cars)
     NetworkManager.race_started.connect(_on_net_start)
 
+func _load_track(id: int) -> void:
+    if not world_nodes.is_empty() and id == track_id:
+        return
+    track_id = id
+    for node in world_nodes:
+        node.queue_free()
+    var before := get_child_count()
+    _build_track()
+    _build_world()
+    world_nodes = get_children().slice(before)
+    NetworkManager.track_len = LAP
+
+# os 5 circuitos são variações do mesmo desenho: espelhado e no sentido contrário
 func _build_track() -> void:
-    var n := CIRCUIT.size()
+    track.clear_points()
+    var points: Array = CIRCUIT.duplicate()
+    if track_id == 2 or track_id == 4:
+        points = points.slice(1)
+        points.reverse()
+        points.push_front(CIRCUIT[0])
+    var flip := Vector2(-1.0 if track_id == 1 or track_id == 4 else 1.0, -1.0 if track_id == 3 else 1.0)
+    points = points.map(func(p): return [p[0] * flip.x, p[1] * flip.y])
+    var n := points.size()
     for i in n + 1:
-        var a: Array = CIRCUIT[posmod(i - 1, n)]
-        var b: Array = CIRCUIT[i % n]
-        var c: Array = CIRCUIT[(i + 1) % n]
+        var a: Array = points[posmod(i - 1, n)]
+        var b: Array = points[i % n]
+        var c: Array = points[(i + 1) % n]
         var handle := Vector3(c[0] - a[0], 0, c[1] - a[1]) / 6.0
         track.add_point(Vector3(b[0], 0, b[1]), -handle, handle)
     LAP = track.get_baked_length()
@@ -375,7 +407,7 @@ func _forest() -> void:
     var green := func() -> Color: return Color(rng.randf_range(0.8, 1.35), rng.randf_range(0.85, 1.2), rng.randf_range(0.7, 1.1))
     var petals := [Color(1.0, 0.8, 0.05), Color(0.9, 0.15, 0.1), Color(0.9, 0.9, 0.95), Color(0.55, 0.25, 0.85)]
     # malha, quantidade, distância mín., máx., tamanho mín., máx., alcance, sombra
-    var kinds := [[pine, 650, 13.0, 60.0, 0.8, 1.5, 0.0, true], [oak, 420, 13.0, 55.0, 0.7, 1.3, 0.0, true], [pine, 1100, 60.0, 150.0, 1.3, 2.3, 0.0, false], [bush, 700, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 1800, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 900, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
+    var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 0.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 0.0, false], [pine, 750, 60.0, 150.0, 1.3, 2.3, 0.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
     for kind in kinds:
         var items: Array = []
         for i in int(kind[1]):
@@ -520,7 +552,7 @@ func _make_effects() -> void:
     sparks.emitting = false
     sparks.one_shot = true
     sparks.explosiveness = 0.95
-    sparks.amount = 36
+    sparks.amount = 18
     sparks.lifetime = 0.45
     sparks.direction = Vector3.UP
     sparks.spread = 75.0
@@ -790,10 +822,41 @@ func _build_hud() -> void:
     count.custom_minimum_size.x = 224
     count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _button("+", row, _change_laps.bind(1), 80)
-    _button("CORRER", box, _solo, 420)
+    var play := HBoxContainer.new()
+    box.add_child(play)
+    _button("CORRER", play, _solo, 208)
+    _button("CAMPEONATO", play, _open_championship, 208)
     _button("MULTIPLAYER", box, _open_multiplayer, 420)
     _button("GARAGEM", box, _open_garage, 420)
+    _name_field(v)
     _title("Carros: Comrade1280 e Han66st (CC BY 4.0)", 16, Color(0.6, 0.65, 0.72), box)
+
+func _name_field(v: Vector2) -> void:
+    var field := LineEdit.new()
+    field.text = NetworkManager.player_name
+    field.placeholder_text = "Seu nome"
+    field.max_length = 12
+    field.position = Vector2(v.x - 380, v.y - 92)
+    field.size = Vector2(350, 66)
+    field.add_theme_font_size_override("font_size", 28)
+    field.text_changed.connect(_rename)
+    menu.add_child(field)
+
+func _rename(value: String) -> void:
+    var clean := value.strip_edges()
+    NetworkManager.player_name = clean if not clean.is_empty() else "Piloto"
+    _save_garage()
+
+func _open_championship() -> void:
+    menu.hide()
+    ui.championship_setup()
+
+func _save_garage() -> void:
+    var cfg := ConfigFile.new()
+    cfg.set_value("g", "car", NetworkManager.car_id)
+    cfg.set_value("g", "color", NetworkManager.color_id)
+    cfg.set_value("g", "name", NetworkManager.player_name)
+    cfg.save("user://garage.cfg")
 
 func _title(text_value: String, size: int, color: Color, box: Node) -> Label:
     var l := Label.new()
@@ -813,6 +876,8 @@ func _change_laps(step: int) -> void:
     (menu.find_child("Count", true, false) as Label).text = "%d VOLTA%s" % [total_laps, "S" if total_laps > 1 else ""]
 
 func _show_menu() -> void:
+    car.show()
+    distance = maxf(distance, 0.0)
     lane = 0.0
     heading = 0.0
     steer = 0.0
@@ -823,6 +888,8 @@ func _show_menu() -> void:
 
 func _solo() -> void:
     NetworkManager.close_session()
+    champ = {}
+    _load_track(0)
     _start_race()
 
 func _input(event: InputEvent) -> void:
@@ -855,28 +922,131 @@ func _start_race() -> void:
     var ids: Array = NetworkManager.players.keys()
     ids.sort()
     var solo := ids.size() < 2
-    var slot := 4 if solo else maxi(ids.find(multiplayer.get_unique_id()), 0)
-    _spawn_bots(4 if solo else 0)
+    var slot := 9 if solo else maxi(ids.find(multiplayer.get_unique_id()), 0)
+    _spawn_bots(14 if solo else 0)
+    _clear_podium()
+    countdown = 4.6
+    on_rail = false
+    sparks.position = _point(-30.0, 0.0, -0.4)
+    sparks.restart()
     nitro = 1.0
     lane = -3.0 if slot % 2 == 0 else 3.0
-    distance = -6.0 - 7.0 * floorf(slot / 2.0)
+    distance = -6.0 - 8.0 * floorf(slot / 2.0)
     status_label.text = "FRAGA RACING"
     if is_instance_valid(overlay):
         overlay.queue_free()
     menu.hide()
     for p in pads.values():
         p.show()
-    _announce_lap("%d VOLTA%s  •  VAI!" % [total_laps, "S" if total_laps > 1 else ""], Color.WHITE)
+    if champ:
+        _announce_lap("GP %d DE 5" % (champ["round"] + 1), Color.WHITE)
 
 func _spawn_bots(count: int) -> void:
     for bot in bots:
         bot["node"].queue_free()
     bots.clear()
     for i in count:
-        var node := _build_car((NetworkManager.car_id + i + 1) % NetworkManager.CARS.size(), 1 + (i + NetworkManager.color_id) % 7)
+        var slot := i if i < 9 else i + 1
+        var model := (i + 1) % NetworkManager.CARS.size()
+        var color := 1 + i % 7
+        var node := _build_car(model, color)
+        for mesh in node.find_children("*", "MeshInstance3D", true, false):
+            mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         add_child(node)
-        bots.append({"node": node, "car": (NetworkManager.car_id + i + 1) % NetworkManager.CARS.size(), "distance": -6.0 - 7.0 * floorf(i / 2.0), "lane": -3.0 if i % 2 == 0 else 3.0, "speed": 0.0, "top": 265.0 + i * 24.0})
+        _tag(node, DRIVERS[i])
+        bots.append({"node": node, "name": DRIVERS[i], "car": model, "color": color, "time": 0.0, "distance": -6.0 - 8.0 * floorf(slot / 2.0), "lane": -3.0 if slot % 2 == 0 else 3.0, "speed": 0.0, "top": 340.0 - i * 6.0})
         _place(node, bots[i]["distance"], bots[i]["lane"])
+
+func _tag(node: Node3D, text_value: String) -> void:
+    var l := Label3D.new()
+    l.text = text_value
+    l.font_size = 56
+    l.outline_size = 14
+    l.pixel_size = 0.008
+    l.position.y = 2.3
+    l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    l.visibility_range_end = 70.0
+    node.add_child(l)
+
+func current_lap() -> int:
+    return clampi(int(floorf(distance / LAP)) + 1, 1, total_laps)
+
+func standings() -> Array:
+    var list: Array = []
+    if NetworkManager.players.size() > 1:
+        for id in NetworkManager.players:
+            var p: Dictionary = NetworkManager.players[id]
+            var me: bool = id == multiplayer.get_unique_id()
+            list.append({"name": p["name"], "me": me, "dist": distance if me else p["distance"], "time": p["finish_time"] if p["finished"] else 0.0, "car": p["car"], "color": p["color"]})
+    else:
+        list.append({"name": NetworkManager.player_name, "me": true, "dist": distance, "time": race_time if finished else 0.0, "car": NetworkManager.car_id, "color": NetworkManager.color_id})
+        for bot in bots:
+            list.append({"name": bot["name"], "me": false, "dist": bot["distance"], "time": bot["time"], "car": bot["car"], "color": bot["color"]})
+    list.sort_custom(_ahead)
+    return list
+
+func _ahead(a: Dictionary, b: Dictionary) -> bool:
+    if a["time"] > 0.0 or b["time"] > 0.0:
+        return a["time"] > 0.0 and (b["time"] <= 0.0 or a["time"] < b["time"])
+    return a["dist"] > b["dist"]
+
+func restart_race() -> void:
+    _start_race()
+
+func quit_race() -> void:
+    started = false
+    finished = false
+    speed = 0.0
+    countdown = -1.0
+    champ = {}
+    if is_instance_valid(banner):
+        banner.queue_free()
+    NetworkManager.close_session()
+    if is_instance_valid(lobby):
+        lobby.queue_free()
+    _clear_podium()
+    _show_menu()
+
+func start_championship(laps: Array) -> void:
+    NetworkManager.close_session()
+    champ = {"round": 0, "laps": laps, "points": {}}
+    _race_round()
+
+func _race_round() -> void:
+    ui.clear()
+    _load_track(champ["round"])
+    total_laps = champ["laps"][champ["round"]]
+    _start_race()
+
+func _clear_podium() -> void:
+    for node in podium_nodes:
+        node.queue_free()
+    podium_nodes.clear()
+    if ui:
+        ui.clear()
+
+# pódio 3D montado na reta, com os carros dos três primeiros
+func _build_podium(top: Array) -> void:
+    _spawn_bots(0)
+    car.hide()
+    var base := Node3D.new()
+    add_child(base)
+    base.position = _point(30.0, 0.0, 0.0)
+    base.rotation.y = _yaw(30.0)
+    podium_nodes.append(base)
+    var spots := [0.0, -5.0, 5.0]
+    var heights := [1.8, 1.2, 0.8]
+    var medals := [Color(1.0, 0.7, 0.05), Color(0.7, 0.73, 0.8), Color(0.65, 0.33, 0.1)]
+    for i in mini(top.size(), 3):
+        _box(base, Vector3(spots[i], heights[i] / 2.0, 0), Vector3(4.6, heights[i], 5.0), _mat(medals[i], 0.6, 0.3))
+        var winner := _build_car(int(top[i]["car"]), int(top[i]["color"]))
+        base.add_child(winner)
+        winner.position = Vector3(spots[i], heights[i], 0)
+        winner.rotation.y = PI + 0.4
+        winner.create_tween().set_loops().tween_property(winner, "rotation:y", TAU, 9.0).as_relative()
+    camera.fov = 62.0
+    camera.position = _point(43.0, 0.0, 4.2)
+    camera.look_at(_point(30.0, 0.0, 1.2))
 
 func _bend(s: float) -> float:
     return wrapf(_yaw(s - 4.0) - _yaw(s + 4.0), -PI, PI) / 8.0
@@ -894,6 +1064,9 @@ func _drive_bots(delta: float) -> void:
         bot["lane"] = move_toward(bot["lane"], sin(d / 70.0 + i * 1.7) * 5.0, 2.0 * delta)
     _separate_bots()
     for bot in bots:
+        if not finished and bot["time"] == 0.0 and bot["distance"] >= total_laps * LAP:
+            bot["time"] = race_time
+        bot["node"].visible = absf(wrapf(bot["distance"] - distance, -LAP / 2.0, LAP / 2.0)) < 220.0
         _place(bot["node"], bot["distance"], bot["lane"])
 
 func _place_now() -> int:
@@ -923,61 +1096,57 @@ func _announce_lap(text_value: String, color: Color) -> void:
 
 func _finish() -> void:
     finished = true
-    var total := race_time
-    var my_place := _place_now()
-    await get_tree().create_timer(0.6).timeout
+    for p in pads.values():
+        p.hide()
+    await get_tree().create_timer(1.2).timeout
     if not finished:
         return
-    var me: Dictionary = NetworkManager.players.get(multiplayer.get_unique_id(), {}) if NetworkManager.players.size() > 1 else {}
-    var place := int(me.get("position", 1)) if bots.is_empty() else my_place
-    var v := get_viewport().get_visible_rect().size
-    overlay = Control.new()
-    overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    hud.add_child(overlay)
-    var shade := ColorRect.new()
-    shade.color = Color(0, 0, 0, 0.6)
-    shade.size = v
-    overlay.add_child(shade)
-    var confetti := CPUParticles2D.new()
-    confetti.position = Vector2(v.x / 2.0, -20)
-    confetti.amount = 220
-    confetti.lifetime = 4.0
-    confetti.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-    confetti.emission_rect_extents = Vector2(v.x / 2.0, 4)
-    confetti.direction = Vector2(0, 1)
-    confetti.initial_velocity_min = 80.0
-    confetti.initial_velocity_max = 220.0
-    confetti.gravity = Vector2(0, 120)
-    confetti.angle_max = 360.0
-    confetti.scale_amount_min = 6.0
-    confetti.scale_amount_max = 14.0
-    confetti.hue_variation_min = -1.0
-    confetti.hue_variation_max = 1.0
-    confetti.color = Color(1, 0.3, 0.2)
-    overlay.add_child(confetti)
-    var box := VBoxContainer.new()
-    box.position = Vector2(v.x / 2.0 - 300, v.y * 0.18)
-    box.custom_minimum_size.x = 600
-    box.add_theme_constant_override("separation", 20)
-    overlay.add_child(box)
-    var lines := ["🏁 CHEGADA 🏁", "VITÓRIA!" if place == 1 else "%dº LUGAR" % place, "TEMPO  %02d:%05.2f" % [int(total / 60.0), fmod(total, 60.0)]]
-    var sizes := [44, 110, 36]
-    for i in 3:
-        var l := _title(lines[i], sizes[i], Color(1.0, 0.82, 0.15) if i == 1 else Color.WHITE, box)
-        l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    _button("CONTINUAR", box, _after_race, 600)
-    box.modulate.a = 0.0
-    overlay.create_tween().tween_property(box, "modulate:a", 1.0, 0.6)
+    var order := standings()
+    var names: Array = order.map(func(e): return e["name"])
+    var place := 1
+    for i in order.size():
+        if order[i]["me"]:
+            place = i + 1
+    _build_podium(order)
+    if champ:
+        for i in order.size():
+            champ["points"][names[i]] = champ["points"].get(names[i], 0) + POINTS[mini(i, 14)]
+        ui.podium("VOCÊ TERMINOU EM %dº" % place, names, "VER TABELA", _show_table)
+    else:
+        ui.podium("VITÓRIA!" if place == 1 else "VOCÊ TERMINOU EM %dº" % place, names, "CONTINUAR", _after_race)
+
+func _show_table() -> void:
+    var ranking: Array = champ["points"].keys()
+    ranking.sort_custom(func(a, b): return champ["points"][a] > champ["points"][b])
+    var rows: Array = ranking.map(func(n): return [n, "%d pts" % champ["points"][n], n == NetworkManager.player_name])
+    var box: VBoxContainer = ui.page(0.94)
+    ui.table(box, "CLASSIFICAÇÃO  •  GP %d DE 5" % (champ["round"] + 1), rows)
+    var last: bool = champ["round"] >= 4
+    ui.button("VER CAMPEÕES" if last else "PRÓXIMA CORRIDA", box, _champions.bind(ranking) if last else _next_round, 640)
+
+func _next_round() -> void:
+    champ["round"] += 1
+    _race_round()
+
+func _champions(ranking: Array) -> void:
+    var cars: Array = []
+    for n in ranking.slice(0, 3):
+        var index := DRIVERS.find(n)
+        cars.append({"car": NetworkManager.car_id if index < 0 else (index + 1) % NetworkManager.CARS.size(), "color": NetworkManager.color_id if index < 0 else 1 + index % 7})
+    for node in podium_nodes:
+        node.queue_free()
+    podium_nodes.clear()
+    _build_podium(cars)
+    ui.podium("CAMPEÃO: %s" % ranking[0], ranking, "VOLTAR AO MENU", quit_race)
 
 func _after_race() -> void:
-    overlay.queue_free()
+    _clear_podium()
     started = false
     finished = false
     speed = 0.0
+    car.show()
     if is_instance_valid(lobby):
         lobby.show()
-        for p in pads.values():
-            p.hide()
     else:
         _show_menu()
 
@@ -1031,16 +1200,15 @@ func _pick(step: int, color: int) -> void:
     _place(car, distance, lane)
 
 func _close_garage() -> void:
-    var cfg := ConfigFile.new()
-    cfg.set_value("g", "car", NetworkManager.car_id)
-    cfg.set_value("g", "color", NetworkManager.color_id)
-    cfg.save("user://garage.cfg")
+    _save_garage()
     garage.queue_free()
     _show_menu()
 
 func _on_net_start(laps: int) -> void:
     if is_instance_valid(lobby):
         lobby.hide()
+    champ = {}
+    _load_track(0)
     total_laps = laps
     _start_race()
 
@@ -1059,11 +1227,15 @@ func _process(delta: float) -> void:
     var gas := _held("gas") or Input.is_action_pressed("accelerate")
     var brake := _held("brake") or Input.is_action_pressed("brake")
     var v := speed / 3.6
+    if countdown > -1.0:
+        countdown -= delta
+    var go := countdown <= 0.0
+    gas = gas and go
     if started:
         var input := float(right) - float(left)
         steer = move_toward(steer, input, (3.0 if input != 0.0 else 5.0) * delta)
         drifting = brake and absf(steer) > 0.3 and speed > 110.0 and not finished
-        boosting = _held("nitro") and nitro > 0.0 and not finished
+        boosting = go and _held("nitro") and nitro > 0.0 and not finished
         if boosting:
             nitro = maxf(nitro - delta / 3.0, 0.0)
             speed = move_toward(speed, MAX_KMH, 75.0 * delta)
@@ -1096,7 +1268,8 @@ func _process(delta: float) -> void:
         lane += v * sin(heading) * delta
         distance += v * cos(heading) * delta
         hit_wait -= delta
-        _drive_bots(delta)
+        if go:
+            _drive_bots(delta)
         _check_cars()
         _rail(delta)
         var ahead := wrapf(_yaw(distance + 25.0) - _yaw(distance + 25.0 + speed * 0.3), -PI, PI)
@@ -1104,7 +1277,7 @@ func _process(delta: float) -> void:
         nitro_label.text = "NITRO %d%%" % int(nitro * 100.0)
         pos_label.text = "POSIÇÃO %d/%d" % [_place_now(), bots.size() + 1] if not bots.is_empty() else ""
         NetworkManager.submit_state(distance, lane, speed)
-        if not finished:
+        if not finished and go:
             race_time += delta
             if distance >= total_laps * LAP:
                 _finish()
@@ -1130,7 +1303,9 @@ func _process(delta: float) -> void:
         target = _point(distance + 5.6, lane - 1.6 + sway, 1.5)
         look = _point(distance, lane + 2.7, 0.55)
     var fast := clampf((speed - 180.0) / 220.0 + (0.35 if boosting else 0.0), 0.0, 1.0)
-    if started and not menu.visible:
+    if not podium_nodes.is_empty():
+        pass
+    elif started and not menu.visible:
         cam_lane = lerpf(cam_lane, lane, 1.0 - exp(-7.0 * delta))
         camera.position = _point(distance - 5.8, cam_lane * 0.9, 2.4 - 0.35 * fast)
         camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.035 * fast * fast
@@ -1138,8 +1313,9 @@ func _process(delta: float) -> void:
         camera.position = camera.position.lerp(target, 1.0 - exp(-12.0 * delta))
     camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.18 * shake * shake
     shake = move_toward(shake, 0.0, 2.8 * delta)
+    if podium_nodes.is_empty():
+        camera.look_at(look)
     camera.fov = lerpf(camera.fov, 68.0 + 22.0 * fast, 4.0 * delta)
-    camera.look_at(look)
     speed_label.modulate = Color.WHITE.lerp(Color(1.0, 0.2, 0.1), clampf((speed - 260.0) / 100.0, 0.0, 1.0))
     _move_remote_cars(delta)
     _update_sounds(delta)
@@ -1147,7 +1323,7 @@ func _process(delta: float) -> void:
     menu_light.visible = showroom
     menu_light.position = _point(distance + 3.0, lane - 2.0, 3.0)
     for l in [speed_label, time_label, status_label, nitro_label, pos_label, warn_label, laps_label]:
-        l.visible = not showroom and not is_instance_valid(lobby)
+        l.visible = l == warn_label and started and not showroom
     speed_label.text = "%d KM/H" % int(speed)
     time_label.text = "%02d:%05.2f" % [int(race_time / 60.0), fmod(race_time, 60.0)]
 
@@ -1236,6 +1412,7 @@ func _sync_remote_cars(roster: Dictionary) -> void:
         if not remote_cars.has(id):
             var remote := _build_car(int(data.get("car", 0)), int(data.get("color", 0)))
             remote.set_meta("look", look)
+            _tag(remote, str(data.get("name", "Piloto")))
             add_child(remote)
             remote_cars[id] = remote
     for id in remote_cars.keys():
