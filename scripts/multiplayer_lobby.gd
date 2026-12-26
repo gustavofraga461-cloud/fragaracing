@@ -12,6 +12,7 @@ var ip_input: LineEdit
 var status_label: Label
 var laps_label: Label
 var start_button: Button
+var room_laps: Button
 var redraw := 0.0
 
 func _ready() -> void:
@@ -63,7 +64,10 @@ func _ready() -> void:
     var manual := HBoxContainer.new()
     join.add_child(manual)
     ip_input = LineEdit.new()
-    ip_input.placeholder_text = "Não apareceu? Digite o IP"
+    ip_input.placeholder_text = "IP ou endereço online"
+    var saved := ConfigFile.new()
+    if saved.load("user://online.cfg") == OK:
+        ip_input.text = str(saved.get_value("net", "address", ""))
     ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     manual.add_child(ip_input)
     _btn("IR", manual, func(): _join(ip_input.text), Color(0.16, 0.19, 0.27))
@@ -74,6 +78,7 @@ func _ready() -> void:
     players_box = VBoxContainer.new()
     players_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
     room.add_child(players_box)
+    room_laps = _btn("", room, _room_laps, Color(0.16, 0.19, 0.27))
     start_button = _btn("INICIAR CORRIDA", room, NetworkManager.request_start_race, Color(0.85, 0.07, 0.03))
     _show_room(false)
 
@@ -146,6 +151,10 @@ func _host() -> void:
 
 func _join(address: String) -> void:
     _save_name()
+    if address == ip_input.text:
+        var saved := ConfigFile.new()
+        saved.set_value("net", "address", address.strip_edges())
+        saved.save("user://online.cfg")
     if NetworkManager.join(address) == OK:
         _show_room(true)
 
@@ -171,8 +180,11 @@ func _update_players(roster: Dictionary) -> void:
         var p: Dictionary = roster[ids[i]]
         var car_name: String = NetworkManager.CARS[int(p.get("car", 0))][1]
         _text("%d   %s   •   %s" % [i + 1, p.get("name", "Piloto"), car_name], 28, players_box)
-    start_button.disabled = not NetworkManager.is_server or ids.is_empty()
-    start_button.text = "INICIAR CORRIDA" if NetworkManager.is_server else "AGUARDANDO O DONO DA SALA..."
+    var leader: bool = not ids.is_empty() and ids[0] == NetworkManager.multiplayer.get_unique_id()
+    start_button.disabled = not leader
+    start_button.text = "INICIAR CORRIDA" if leader else "AGUARDANDO O DONO DA SALA..."
+    room_laps.visible = leader
+    room_laps.text = "VOLTAS: %d  (toque para mudar)" % NetworkManager.laps
 
 func _process(delta: float) -> void:
     while listener and listener.get_available_packet_count() > 0:
@@ -195,3 +207,7 @@ func _draw_rooms() -> void:
         _btn("Sala de %s  •  %s voltas   ▶ ENTRAR" % [rooms[ip]["name"], rooms[ip]["laps"]], rooms_box, _join.bind(ip), Color(0.06, 0.35, 0.22))
     if rooms.is_empty():
         _text("Procurando salas...", 24, rooms_box).modulate = Color(0.6, 0.65, 0.75)
+
+func _room_laps() -> void:
+    NetworkManager.laps = NetworkManager.laps % 10 + 1
+    room_laps.text = "VOLTAS: %d  (toque para mudar)" % NetworkManager.laps

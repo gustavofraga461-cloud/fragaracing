@@ -112,9 +112,15 @@ var touches: Dictionary = {}
 var remote_cars: Dictionary = {}
 
 func _ready() -> void:
+    if NetworkManager.server_mode:
+        _build_track()
+        NetworkManager.track_len = LAP
+        set_process(false)
+        set_process_input(false)
+        return
     var settings := ConfigFile.new()
     if settings.load("user://garage.cfg") == OK:
-        quality = clampi(int(settings.get_value("g", "quality", 1)), 0, 2)
+        pass
     apply_quality()
     _build_base()
     apply_quality()
@@ -1072,21 +1078,14 @@ func _build_hud() -> void:
     add_child(menu_light)
 
 func apply_quality() -> void:
-    get_viewport().scaling_3d_scale = [0.55, 0.72, 0.9][quality]
+    quality = 2
+    var view := get_viewport()
+    view.scaling_3d_scale = 1.0
+    view.msaa_3d = Viewport.MSAA_2X
     Engine.max_fps = 0
-    if sun:
-        sun.shadow_enabled = quality > 0
-    for node in get_tree().get_nodes_in_group("plants"):
-        _thin(node as MultiMeshInstance3D)
 
 func _thin(node: MultiMeshInstance3D) -> void:
     node.multimesh.visible_instance_count = int(node.multimesh.instance_count * [0.4, 0.7, 1.0][quality])
-
-func cycle_quality() -> void:
-    quality = (quality + 1) % 3
-    apply_quality()
-    _save_garage()
-    menu.show_quality()
 
 func _rename(value: String) -> void:
     var clean := value.strip_edges()

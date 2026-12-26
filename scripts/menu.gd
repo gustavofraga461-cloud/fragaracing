@@ -13,7 +13,6 @@ var cup_laps: Array = [2, 3, 3, 3, 3]
 var screen_name := ""
 var laps_text: Label
 var cup_texts: Array = []
-var quality_button: Button
 var maps: Dictionary = {}
 
 func _ready() -> void:
@@ -112,7 +111,7 @@ func home() -> void:
     name_box.text_changed.connect(game._rename)
     page.add_child(name_box)
     label("PILOTO  •  toque para mudar", 16, Vector2(v.x - 322, 102), page, Color(0.8, 0.85, 0.95))
-    var items := [["CORRIDA", "Escolha pista e nível", quick], ["CAMPEONATO", "5 GPs valendo pontos", cup], ["MULTIPLAYER", "Amigos no mesmo Wi-Fi", game._open_multiplayer], ["GARAGEM", "Carros e cores", game._open_garage]]
+    var items := [["CORRIDA", "Escolha pista e nível", quick], ["CAMPEONATO", "5 GPs valendo pontos", cup], ["MULTIPLAYER", "Wi-Fi ou internet", game._open_multiplayer], ["GARAGEM", "Carros e cores", game._open_garage]]
     var w := (v.x - 72.0 - 3 * 16.0) / 4.0
     for i in 4:
         var pos := Vector2(36 + i * (w + 16.0), v.y - 190)
@@ -120,7 +119,6 @@ func home() -> void:
         block(Rect2(20, 20, 46, 6), Color.WHITE if i == 0 else RED, b)
         label(items[i][0], 30, Vector2(20, 46), b)
         label(items[i][1], 17, Vector2(20, 100), b, Color(0.85, 0.88, 0.96))
-    quality_button = button("GRÁFICOS: %s" % ["LEVE", "MÉDIO", "ALTO"][game.quality], Rect2(v.x - 640, 34, 280, 62), page, game.cycle_quality)
     label("Carros: Comrade1280, Han66st e Naudaff3D (CC BY 4.0)", 14, Vector2(36, v.y - 30), page, Color(0.6, 0.65, 0.75))
 
 func draw_map(map: Control, id: int) -> void:
@@ -206,9 +204,6 @@ func cup() -> void:
 func change_cup(i: int, step: int) -> void:
     cup_laps[i] = clampi(cup_laps[i] + step, 1, 15)
     cup_texts[i].text = "%d v." % cup_laps[i]
-
-func show_quality() -> void:
-    quality_button.text = "GRÁFICOS: %s" % ["LEVE", "MÉDIO", "ALTO"][game.quality]
 
 func start_quick() -> void:
     game.start_quick(track, laps, level)

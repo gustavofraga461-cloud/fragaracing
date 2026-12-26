@@ -88,7 +88,7 @@ func host(port: int = DEFAULT_PORT) -> Error:
     players_changed.emit(players)
     var ips: Array = []
     for ip in IP.get_local_addresses():
-        if ip.begins_with("192.168.") or ip.begins_with("10."):
+        if ip.begins_with("192.168.") or ip.begins_with("10.") or ip.begins_with("100."):
             ips.append(ip)
     connection_changed.emit("Sala ativa. Os outros digitam este IP: %s" % ", ".join(ips))
     return OK
@@ -167,12 +167,18 @@ func request_start_race() -> void:
     if is_server:
         _server_start_race()
     elif multiplayer.multiplayer_peer != null:
-        _rpc_request_start.rpc_id(1)
+        _rpc_request_start.rpc_id(1, laps)
 
 @rpc("any_peer", "reliable")
-func _rpc_request_start() -> void:
-    if is_server:
+func _rpc_request_start(lap_count: int) -> void:
+    if is_server and multiplayer.get_remote_sender_id() == leader_id():
+        laps = clampi(lap_count, 1, 20)
         _server_start_race()
+
+func leader_id() -> int:
+    var ids: Array = players.keys()
+    ids.sort()
+    return ids[0] if not ids.is_empty() else 0
 
 func _server_start_race() -> void:
     if not is_server or race_live or players.is_empty():
