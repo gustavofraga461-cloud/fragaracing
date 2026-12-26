@@ -10,7 +10,7 @@ const MAX_CLIENTS := 8
 const TICK_RATE := 20.0
 var laps := 3
 # arquivo, nome, brilho da pintura original
-const CARS := [["coupe", "Cupê", 0.8], ["sport", "Esportivo", 0.92], ["sedan", "Sedã", 0.35], ["hatchback", "Hatch", 1.0], ["compact", "Compacto", 0.99], ["wagon", "Perua", 0.36], ["pickup", "Picape", 0.13], ["offroad", "Jipe", 0.022], ["minivan", "Minivan", 0.11], ["supercar", "Super GT", 1.0]]
+const CARS := [["coupe", "Cupê", 0.8], ["sport", "Esportivo", 0.92], ["sedan", "Sedã", 0.35], ["hatchback", "Hatch", 1.0], ["compact", "Compacto", 0.99], ["wagon", "Perua", 0.36], ["pickup", "Picape", 0.13], ["offroad", "Jipe", 0.022], ["minivan", "Minivan", 0.11], ["supercar", "Super GT", 1.0], ["lemans", "Le Mans", 1.0]]
 var car_id := 0
 var color_id := 0
 var beacon: PacketPeerUDP
@@ -154,7 +154,7 @@ func _rpc_register_player(name_value: String, car: int, color: int) -> void:
     if not is_server or race_live:
         return
     var id := multiplayer.get_remote_sender_id()
-    players[id] = _new_player(name_value.strip_edges().left(20), false, clampi(car, 0, CARS.size() - 1), clampi(color, 0, 7))
+    players[id] = _new_player(name_value.strip_edges().left(20), false, clampi(car, 0, CARS.size() - 1), clampi(color, 0, 8))
     _rpc_sync_roster.rpc(players)
     players_changed.emit(players)
 

@@ -48,7 +48,7 @@ var hill_shader: Shader
 const GP_NAMES := ["GP BRASIL", "GP ITÁLIA", "GP JAPÃO", "GP ESPANHA", "GP CANADÁ"]
 const DRIVERS := ["Silva", "Rocha", "Costa", "Lima", "Souza", "Alves", "Moraes", "Teixeira", "Duarte", "Prado", "Vidal", "Nunes", "Barros", "Reis"]
 # comprimento e largura de cada carro, na ordem da garagem
-const SIZES := [[4.24, 1.89], [3.91, 1.77], [4.36, 1.94], [3.95, 1.74], [3.25, 1.61], [4.38, 1.95], [5.18, 2.07], [3.94, 1.96], [4.61, 1.87], [4.3, 2.01]]
+const SIZES := [[4.24, 1.89], [3.91, 1.77], [4.36, 1.94], [3.95, 1.74], [3.25, 1.61], [4.38, 1.95], [5.18, 2.07], [3.94, 1.96], [4.61, 1.87], [4.3, 2.01], [4.4, 1.83]]
 var bots: Array = []
 var nitro := 1.0
 var boosting := false
@@ -59,7 +59,7 @@ var pos_label: Label
 const CIRCUIT := [[250, -80], [250, 40], [250, 150], [220, 230], [140, 240], [100, 170], [40, 125], [-30, 170], [-80, 250], [-180, 250], [-250, 180], [-230, 90], [-135, 60], [-125, -10], [-230, -60], [-260, -150], [-190, -240], [-60, -225], [0, -135], [75, -125], [135, -230], [220, -220]]
 var banner: Label
 var overlay: Control
-const COLORS := [Color(0, 0, 0), Color(0.8, 0.02, 0.02), Color(0.02, 0.15, 0.8), Color(1.0, 0.65, 0.0), Color(0.02, 0.5, 0.12), Color(1.0, 0.22, 0.0), Color(0.35, 0.02, 0.6), Color(0.85, 0.87, 0.9)]
+const COLORS := [Color(0, 0, 0), Color(0.8, 0.02, 0.02), Color(0.02, 0.15, 0.8), Color(1.0, 0.65, 0.0), Color(0.02, 0.5, 0.12), Color(1.0, 0.22, 0.0), Color(0.35, 0.02, 0.6), Color(0.85, 0.87, 0.9), Color(0.012, 0.012, 0.014)]
 const PAINT := """
 shader_type spatial;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
