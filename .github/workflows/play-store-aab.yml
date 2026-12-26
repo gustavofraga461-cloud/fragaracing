@@ -25,13 +25,7 @@ jobs:
       - name: Instalar SDK Android
         run: |
           sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --licenses
-          sdkmanager --sdk_root="$ANDROID_SDK_ROOT" \\
-            "platform-tools" \\
-            "platforms;android-36" \\
-            "build-tools;36.0.0" \\
-            "cmdline-tools;latest" \\
-            "ndk;23.2.8568313" \\
-            "cmake;3.10.2.4988404"
+          sdkmanager --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmdline-tools;latest" "ndk;23.2.8568313" "cmake;3.10.2.4988404"
 
       - name: Godot 4.4.1
         uses: chickensoft-games/setup-godot@v2
