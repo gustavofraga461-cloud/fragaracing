@@ -31,6 +31,10 @@ var load_bar: ProgressBar
 var quality := 1
 var skids: MultiMesh
 var skid_next := 0
+var slip := 0.0
+var turn_limit := 0.65
+var yaw_view := 0.0
+var lane_view := 0.0
 var skid_last: Dictionary = {}
 var smoke: CPUParticles3D
 const NITRO_KMH := 500.0
@@ -290,7 +294,7 @@ func _build_base() -> void:
     sun.light_energy = 1.4
     sun.shadow_enabled = true
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-    sun.directional_shadow_max_distance = 55.0
+    sun.directional_shadow_max_distance = 36.0
     add_child(sun)
 
     var ground := MeshInstance3D.new()
@@ -470,7 +474,7 @@ func _forest() -> void:
     var green := func() -> Color: return Color(rng.randf_range(0.8, 1.35), rng.randf_range(0.85, 1.2), rng.randf_range(0.7, 1.1))
     var petals := [Color(1.0, 0.8, 0.05), Color(0.9, 0.15, 0.1), Color(0.9, 0.9, 0.95), Color(0.55, 0.25, 0.85)]
     # malha, quantidade, distância mín., máx., tamanho mín., máx., alcance, sombra
-    var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 0.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 0.0, false], [pine, 750, 60.0, 150.0, 1.3, 2.3, 0.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
+    var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 330.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 300.0, false], [pine, 750, 60.0, 150.0, 1.3, 2.3, 430.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
     var step := 0
     for kind in kinds:
         step += 1
@@ -794,6 +798,10 @@ func _car_sound(node: Node3D, kmh: float, on: bool, delta: float) -> void:
         player.max_distance = 70.0
         node.add_child(player)
         player.play()
+    var far := node.position.distance_squared_to(car.position) > 3600.0
+    player.stream_paused = far
+    if far:
+        return
     var level := move_toward(float(node.get_meta("level", 0.0)), 1.0 if on else 0.0, 6.0 * delta)
     node.set_meta("level", level)
     player.volume_db = linear_to_db(maxf(level * 0.7, 0.0001))
@@ -945,7 +953,7 @@ func _build_hud() -> void:
     add_child(menu_light)
 
 func apply_quality() -> void:
-    get_viewport().scaling_3d_scale = [0.6, 0.77, 1.0][quality]
+    get_viewport().scaling_3d_scale = [0.55, 0.72, 0.9][quality]
     Engine.max_fps = 0
     if sun:
         sun.shadow_enabled = quality > 0
@@ -1034,6 +1042,9 @@ func _start_race() -> void:
     _spawn_bots(7 if solo else 0)
     _clear_podium()
     countdown = 4.6
+    slip = 0.0
+    yaw_view = 0.0
+    lane_view = lane
     drifting = false
     _clear_skids()
     on_rail = false
@@ -1423,11 +1434,12 @@ func _process(delta: float) -> void:
         heading += (turn * (1.0 + 0.5 * wild + (1.0 if drifting else 0.0)) - bend * v * 0.55) * delta
         heading += (sin(t * 6.7) + sin(t * 11.3)) * 0.09 * wild * wild * delta
         if input == 0.0:
-            heading = move_toward(heading, -bend * v * 0.25, 0.8 * delta)
-        var limit := 0.75 if drifting else lerpf(0.65, 0.25, clampf(v / 64.0, 0.0, 1.0))
-        heading = clampf(heading, -limit, limit)
-        if v < 6.0 and input == 0.0:
-            heading = move_toward(heading, 0.0, 3.0 * delta)
+            heading = move_toward(heading, -bend * v * 0.15, 0.22 * delta)
+        # o limite muda aos poucos, para o carro não "pular" ao sair do drift
+        var limit := 0.8 if drifting else lerpf(0.7, 0.3, clampf(v / 80.0, 0.0, 1.0))
+        turn_limit = move_toward(turn_limit, limit, 0.5 * delta)
+        if absf(heading) > turn_limit:
+            heading = move_toward(heading, signf(heading) * turn_limit, 1.2 * delta)
         lane += v * sin(heading) * delta
         distance += v * cos(heading) * delta
         hit_wait -= delta
@@ -1437,8 +1449,6 @@ func _process(delta: float) -> void:
         _rail(delta)
         var ahead := wrapf(_yaw(distance + 25.0) - _yaw(distance + 25.0 + speed * 0.3), -PI, PI)
         warn_label.text = ("CURVA À DIREITA ▶▶" if ahead > 0.0 else "◀◀ CURVA À ESQUERDA") if absf(ahead) > 0.8 and speed > 170.0 else ""
-        nitro_label.text = "NITRO %d%%" % int(nitro * 100.0)
-        pos_label.text = "POSIÇÃO %d/%d" % [_place_now(), bots.size() + 1] if not bots.is_empty() else ""
         NetworkManager.submit_state(distance, lane, speed)
         if not finished and go:
             race_time += delta
@@ -1450,8 +1460,11 @@ func _process(delta: float) -> void:
             lap_shown = lap
             var last := lap == total_laps
             _announce_lap("ÚLTIMA VOLTA!" if last else "VOLTA %d/%d" % [lap, total_laps], Color(1.0, 0.82, 0.15) if last else Color.WHITE)
-    _place(car, distance, lane)
-    car.rotation.y -= heading * 1.3 + (steer * 0.6 if drifting else 0.0)
+    slip = lerpf(slip, steer * 0.55 if drifting else 0.0, 1.0 - exp(-4.0 * delta))
+    yaw_view = lerpf(yaw_view, -(heading * 1.15 + slip), 1.0 - exp(-12.0 * delta))
+    lane_view = lerpf(lane_view, lane, 1.0 - exp(-18.0 * delta))
+    _place(car, distance, lane_view)
+    car.rotation.y += yaw_view
     car.rotation.z = lerpf(car.rotation.z, steer * minf(v / 64.0, 1.4) * 0.07, 8.0 * delta)
     _turn_wheels(v, delta)
     _skid(car, started and drifting and not finished)

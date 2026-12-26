@@ -7,6 +7,7 @@ var pause_button: Button
 var tower: Array = []
 var font: Font
 var wait := 0.0
+var redraw := 0.0
 var panels: Dictionary = {}
 
 func _ready() -> void:
@@ -69,7 +70,11 @@ func _process(delta: float) -> void:
     if wait <= 0.0:
         wait = 0.2
         tower = game.standings() if racing else []
-    queue_redraw()
+    # a interface só precisa redesenhar 30 vezes por segundo
+    redraw += delta
+    if redraw >= 0.033:
+        redraw = 0.0
+        queue_redraw()
 
 func panel(rect: Rect2, color: Color = Color(0.02, 0.03, 0.06, 0.78)) -> void:
     if not panels.has(color):
