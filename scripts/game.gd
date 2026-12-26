@@ -29,6 +29,23 @@ var worlds: Dictionary = {}
 var stepping := false
 var load_bar: ProgressBar
 var quality := 1
+var nature: Dictionary = {}
+const LEAF_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform vec2 tile = vec2(1.0);
+void fragment() {
+    vec4 c = texture(tex, UV * tile);
+    ALBEDO = c.rgb * COLOR.rgb;
+    ALPHA = c.a;
+    ALPHA_SCISSOR_THRESHOLD = 0.4;
+    ROUGHNESS = 1.0;
+    SPECULAR = 0.1;
+    BACKLIGHT = vec3(0.3);
+    if (!FRONT_FACING) { NORMAL = -NORMAL; }
+}
+"""
 var skids: MultiMesh
 var skid_next := 0
 var slip := 0.0
@@ -465,16 +482,55 @@ func _forest() -> void:
         s += 6.0
     var wood := _mat(Color(0.14, 0.08, 0.04), 0.0, 1.0)
     var bark: Array = [_lumpy(_cone(0.34, 0.2, 2.4, 7), 0.08, Vector3(0, 1.2, 0), noise)]
-    var pine := _model([[bark, wood], [[_lumpy(_cone(2.1, 0.5, 2.6, 10), 0.5, Vector3(0, 2.9, 0), noise), _lumpy(_cone(1.6, 0.3, 2.3, 9), 0.4, Vector3(0, 4.3, 0), noise), _lumpy(_cone(1.1, 0.0, 2.1, 8), 0.3, Vector3(0, 5.6, 0), noise)], _leaf(Color(0.05, 0.2, 0.09))]])
-    var oak := _model([[bark, wood], [[_lumpy(_ball(1.7), 0.8, Vector3(0, 3.6, 0), noise), _lumpy(_ball(1.2), 0.6, Vector3(1.2, 3.0, 0.3), noise), _lumpy(_ball(1.25), 0.6, Vector3(-1.1, 3.1, -0.4), noise), _lumpy(_ball(1.1), 0.5, Vector3(0.2, 4.8, -0.2), noise)], _leaf(Color(0.13, 0.31, 0.05))]])
-    var bush := _model([[[_lumpy(_ball(0.7), 0.45, Vector3(0, 0.4, 0), noise), _lumpy(_ball(0.5), 0.35, Vector3(0.6, 0.25, 0.2), noise)], _leaf(Color(0.11, 0.27, 0.05))]])
+    var needles := _foliage("branch")
+    var leaves := _foliage("leaves")
+    var pine_st := _begin()
+    for level in 9:
+        var k := level / 8.0
+        var radius := lerpf(2.3, 0.55, k)
+        for j in 5:
+            var a := TAU * j / 5.0 + level * 0.9
+            var out := Vector3(cos(a), 0, sin(a))
+            var right := Vector3(-out.z, 0, out.x) * radius * 0.6
+            var up := out * radius * 0.55 + Vector3(0, -radius * 0.22, 0)
+            _card(pine_st, Vector3(0, 1.9 + k * 4.6, 0) + up, right, up, Vector3(0, 1.0 + k * 4.0, 0), 0.75 + k * 0.45)
+    _card(pine_st, Vector3(0, 6.7, 0), Vector3(0.45, 0, 0), Vector3(0, 0.8, 0), Vector3(0, 5.0, 0), 1.2)
+    _card(pine_st, Vector3(0, 6.7, 0), Vector3(0, 0, 0.45), Vector3(0, 0.8, 0), Vector3(0, 5.0, 0), 1.2)
+    var pine := _tree(bark, wood, pine_st, needles)
+    var oak_st := _begin()
+    var centre := Vector3(0, 3.9, 0)
+    for i in 36:
+        var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.8, 1), rng.randf_range(-1, 1)).normalized()
+        var pos := centre + dir * Vector3(1.9, 1.5, 1.9) * rng.randf_range(0.55, 1.0)
+        var side := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
+        _card(oak_st, pos, side * 0.9, side.cross(dir).normalized() * 0.9, centre, 0.8 + dir.y * 0.35)
+    var oak := _tree(bark, wood, oak_st, leaves)
+    var bush_st := _begin()
+    for i in 8:
+        var a := TAU * i / 8.0
+        var side := Vector3(cos(a), 0, sin(a))
+        _card(bush_st, side * 0.35 + Vector3(0, 0.55, 0), Vector3(-side.z, 0, side.x) * 0.65, Vector3(0, 0.6, 0) + side * 0.2, Vector3(0, 0.1, 0), 0.8 + (i % 3) * 0.15)
+    bush_st.generate_tangents()
+    var bush: ArrayMesh = bush_st.commit()
+    bush.surface_set_material(0, leaves)
+    var tuft_st := _begin()
+    for i in 3:
+        var a := PI * i / 3.0
+        _card(tuft_st, Vector3(0, 0.3, 0), Vector3(cos(a), 0, sin(a)) * 0.55, Vector3(0, 0.3, 0), Vector3(0, -2.0, 0), 1.1)
+    var tuft: ArrayMesh = tuft_st.commit()
+    tuft.surface_set_material(0, _foliage("grass"))
+    var far_st := _begin()
+    for i in 2:
+        var a := PI * i / 2.0
+        _card(far_st, Vector3(0, 3.4, 0), Vector3(cos(a), 0, sin(a)) * 1.8, Vector3(0, 3.6, 0), Vector3(0, 1.0, 0), 1.0)
+    var far_pine: ArrayMesh = far_st.commit()
+    far_pine.surface_set_material(0, _foliage("pine_far"))
     var rock := _model([[[_lumpy(_ball(0.6), 0.7, Vector3(0, 0.2, 0), noise)], _leaf(Color(0.3, 0.3, 0.32))]])
-    var tuft := _model([[[_lumpy(_cone(0.28, 0.0, 0.55, 5), 0.2, Vector3(0, 0.25, 0), noise)], _leaf(Color(0.22, 0.42, 0.08))]])
     var flower := _model([[[_lumpy(_ball(0.14), 0.1, Vector3(0, 0.3, 0), noise)], _leaf(Color.WHITE)]])
     var green := func() -> Color: return Color(rng.randf_range(0.8, 1.35), rng.randf_range(0.85, 1.2), rng.randf_range(0.7, 1.1))
     var petals := [Color(1.0, 0.8, 0.05), Color(0.9, 0.15, 0.1), Color(0.9, 0.9, 0.95), Color(0.55, 0.25, 0.85)]
     # malha, quantidade, distância mín., máx., tamanho mín., máx., alcance, sombra
-    var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 330.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 300.0, false], [pine, 750, 60.0, 150.0, 1.3, 2.3, 430.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
+    var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 330.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 300.0, false], [far_pine, 750, 60.0, 150.0, 1.3, 2.3, 430.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
     var step := 0
     for kind in kinds:
         step += 1
@@ -498,27 +554,8 @@ func _forest() -> void:
             var tint: Color = petals[rng.randi() % 4] if kind[0] == flower else green.call()
             items.append([Transform3D(basis_value, p), tint])
         _plant(kind[0], items, kind[6], kind[7])
-    # serras em duas camadas, com neve nas mais altas
-    for layer in 2:
-        for i in 26:
-            var a := TAU * (i + layer * 0.5) / 26.0
-            var high := rng.randf_range(55.0, 100.0) * (1.0 + layer * 0.8)
-            var cone := _cone(rng.randf_range(90.0, 140.0), 0.0, high, 11)
-            cone.rings = 5
-            var mesh := _lumpy(cone, 16.0, Vector3.ZERO, noise)
-            var hill := MeshInstance3D.new()
-            hill.mesh = mesh
-            if hill_shader == null:
-                hill_shader = Shader.new()
-                hill_shader.code = "shader_type spatial; uniform vec3 base : source_color; uniform float high; varying float h; void vertex() { h = VERTEX.y / high + 0.5; } void fragment() { ALBEDO = mix(base, vec3(0.85), smoothstep(0.68, 0.76, h)); ROUGHNESS = 1.0; }"
-            var m := ShaderMaterial.new()
-            m.shader = hill_shader
-            m.set_shader_parameter("base", Color(0.1, 0.22, 0.14) if layer == 0 else Color(0.22, 0.32, 0.45))
-            m.set_shader_parameter("high", high if layer == 1 else high * 2.0)
-            hill.material_override = m
-            var far := 520.0 + layer * 160.0
-            hill.position = Vector3(cos(a) * far, high / 2.0 - 6.0, sin(a) * far)
-            add_child(hill)
+    _ridge(620.0, 45.0, 75.0, Color(0.11, 0.2, 0.12), Color(0.3, 0.32, 0.3), 3)
+    _ridge(820.0, 90.0, 150.0, Color(0.2, 0.3, 0.42), Color(0.38, 0.47, 0.6), 9)
     # placas de patrocínio e pilhas de pneus
     var x := 120.0
     var names := ["FRAGA RACING", "NITRO", "FRAGA MOTORS", "ACELERA!"]
@@ -579,27 +616,109 @@ func _decorate(rng: RandomNumberGenerator) -> void:
     lamp.size = Vector3(0.9, 0.3, 0.5)
     _scatter(pole, _mat(Color(0.2, 0.22, 0.25), 0.6, 0.4), poles)
     _scatter(lamp, _mat(Color(1.0, 0.9, 0.6)), lamps)
-    # arquibancadas e torcida na reta de largada
-    var crowd: Array = [[], [], []]
+    var concrete := _mat(Color(0.5, 0.51, 0.53), 0.0, 0.95)
+    var steel := _mat(Color(0.14, 0.15, 0.18), 0.85, 0.35)
+    var seats := [_mat(Color(0.62, 0.03, 0.02), 0.1, 0.6), _mat(Color(0.03, 0.12, 0.45), 0.1, 0.6)]
+    var crowd := _foliage("crowd")
+    crowd.set_shader_parameter("tile", Vector2(2.6, 1.0))
     for side in [-1.0, 1.0]:
         for k in 5:
             var stand := Node3D.new()
             add_child(stand)
-            var at := -40.0 + k * 22.0
+            var at := -40.0 + k * 21.0
             stand.position = _point(at, side * 15.0, 0.0)
             stand.rotation.y = _yaw(at)
-            for step in 4:
-                _box(stand, Vector3(side * step * 1.4, 0.6 + step * 0.5, 0), Vector3(1.4, 1.2 + step, 20), _mat(Color(0.45, 0.47, 0.52)))
-            _box(stand, Vector3(side * 2.5, 7.0, 0), Vector3(7, 0.25, 21), _mat(Color(0.75, 0.05, 0.04)))
-            for i in 60:
-                var step := i % 4
-                var local := Vector3(side * step * 1.4, 1.5 + step, rng.randf_range(-9.5, 9.5))
-                crowd[rng.randi() % 3].append(Transform3D(Basis.IDENTITY, stand.transform * local))
-    var person := BoxMesh.new()
-    person.size = Vector3(0.45, 0.8, 0.45)
-    var shirts := [Color(0.9, 0.1, 0.08), Color(0.1, 0.35, 0.9), Color(1.0, 0.75, 0.05)]
-    for i in 3:
-        _scatter(person, _mat(shirts[i]), crowd[i])
+            for step in 6:
+                var x: float = side * step * 1.1
+                _box(stand, Vector3(x, 0.3 + step * 0.3, 0), Vector3(1.1, 0.6 + step * 0.6, 20.4), concrete)
+                _box(stand, Vector3(x + side * 0.2, 0.75 + step * 0.6, 0), Vector3(0.35, 0.3, 19.6), seats[(k + int(step / 3.0)) % 2])
+                var people := QuadMesh.new()
+                people.size = Vector2(20.0, 0.95)
+                var row := _part(stand, people, Vector3(x - side * 0.1, 1.05 + step * 0.6, 0), crowd)
+                row.rotation.y = -side * PI / 2.0
+                row.scale.x = -1.0 if step % 2 == 0 else 1.0
+            for z in [-10.0, 0.0, 10.0]:
+                _box(stand, Vector3(side * 6.9, 3.8, z), Vector3(0.28, 7.6, 0.28), steel)
+                _box(stand, Vector3(side * 3.4, 7.3, z), Vector3(7.4, 0.14, 0.14), steel)
+            _box(stand, Vector3(side * 3.2, 7.55, 0), Vector3(8.0, 0.14, 20.6), _mat(Color(0.82, 0.84, 0.88), 0.5, 0.35))
+            _box(stand, Vector3(side * -0.8, 7.45, 0), Vector3(0.2, 0.45, 20.6), seats[0])
+            _box(stand, Vector3(side * -0.8, 0.55, 0), Vector3(0.12, 1.1, 20.4), seats[k % 2])
+            var ad := Label3D.new()
+            ad.text = ["FRAGA RACING", "NITRO", "FRAGA MOTORS"][k % 3]
+            ad.font_size = 120
+            ad.pixel_size = 0.007
+            ad.position = Vector3(side * -0.89, 0.55, 0)
+            ad.rotation.y = -side * PI / 2.0
+            stand.add_child(ad)
+
+# textura com recorte (folhas, capim, torcida), com mipmaps para não cintilar
+func _foliage(name_value: String) -> ShaderMaterial:
+    if not nature.has(name_value):
+        var img := (load("res://assets/nature/%s.png" % name_value) as Texture2D).get_image()
+        if img.is_compressed():
+            img.decompress()
+        img.generate_mipmaps()
+        var shader := Shader.new()
+        shader.code = LEAF_SHADER
+        var mat := ShaderMaterial.new()
+        mat.shader = shader
+        mat.set_shader_parameter("tex", ImageTexture.create_from_image(img))
+        nature[name_value] = mat
+    return nature[name_value]
+
+func _begin() -> SurfaceTool:
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    return st
+
+# um "cartão" texturado; a normal aponta para fora da copa para a luz ficar suave
+func _card(st: SurfaceTool, at: Vector3, right: Vector3, up: Vector3, core: Vector3, shade: float) -> void:
+    var corners := [at - right - up, at - right + up, at + right + up, at + right - up]
+    var uvs := [Vector2(0, 1), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1)]
+    for i in [0, 1, 2, 0, 2, 3]:
+        var p: Vector3 = corners[i]
+        st.set_color(Color(shade, shade, shade))
+        st.set_uv(uvs[i])
+        st.set_normal(((p - core).normalized() + Vector3.UP * 0.6).normalized())
+        st.add_vertex(p)
+
+func _tree(trunk: Array, wood: Material, crown: SurfaceTool, leaf: Material) -> ArrayMesh:
+    var out := _model([[trunk, wood]])
+    crown.commit(out)
+    out.surface_set_material(1, leaf)
+    return out
+
+func _ridge(radius: float, low: float, high: float, foot: Color, top: Color, seed_value: int) -> void:
+    var noise := FastNoiseLite.new()
+    noise.seed = seed_value
+    noise.frequency = 0.9
+    noise.fractal_octaves = 4
+    var st := _begin()
+    var rows: Array = []
+    for i in 241:
+        var a := TAU * (i % 240) / 240.0
+        var dir := Vector3(cos(a), 0, sin(a))
+        var h := low + (high - low) * clampf(noise.get_noise_2d(dir.x * 3.0, dir.z * 3.0) * 1.6 + 0.5, 0.0, 1.0)
+        var mid := dir * (radius + 60.0) + Vector3(0, h * (0.55 + 0.2 * noise.get_noise_2d(i * 0.3, 7.0)), 0)
+        rows.append([dir * radius + Vector3(0, -6, 0), mid, dir * (radius + 130.0) + Vector3(0, h, 0)])
+    for i in 240:
+        for level in 2:
+            var quad := [rows[i][level], rows[i][level + 1], rows[i + 1][level + 1], rows[i + 1][level]]
+            for c in [0, 1, 2, 0, 2, 3]:
+                var p: Vector3 = quad[c]
+                var color := foot.lerp(top, clampf(p.y / high, 0.0, 1.0))
+                if p.y > 105.0:
+                    color = Color(0.85, 0.87, 0.92)
+                st.set_color(color)
+                st.add_vertex(p)
+    st.generate_normals()
+    var mi := MeshInstance3D.new()
+    mi.mesh = st.commit()
+    var mat := _mat(Color.WHITE, 0.0, 1.0)
+    mat.vertex_color_use_as_albedo = true
+    mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    mi.material_override = mat
+    add_child(mi)
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
     var mi := MeshInstance3D.new()
