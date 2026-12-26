@@ -16,6 +16,13 @@ var menu_light: OmniLight3D
 var engine_sound: AudioStreamWAV
 var my_engine: AudioStreamPlayer
 var my_level := 0.0
+var sparks: CPUParticles3D
+var bang: AudioStreamPlayer
+var shake := 0.0
+var jolt := 0.0
+var on_rail := false
+# comprimento e largura de cada carro, na ordem da garagem
+const SIZES := [[4.24, 1.89], [3.91, 1.77], [4.36, 1.94], [3.95, 1.74], [3.25, 1.61], [4.38, 1.95], [5.18, 2.07], [3.94, 1.96], [4.61, 1.87], [4.3, 2.01]]
 var bots: Array = []
 var nitro := 1.0
 var boosting := false
@@ -66,6 +73,7 @@ func _ready() -> void:
     get_viewport().scaling_3d_scale = 0.8
     _build_track()
     _build_world()
+    _make_effects()
     engine_sound = _make_engine()
     my_engine = AudioStreamPlayer.new()
     my_engine.stream = engine_sound
@@ -500,6 +508,81 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
 
 # Modelos: Generic passenger car pack, de Comrade1280 (CC BY 4.0)
 # motor gerado pelo próprio jogo: um ciclo de 1 segundo que se repete sem emenda
+func _make_effects() -> void:
+    var bit := BoxMesh.new()
+    bit.size = Vector3(0.05, 0.05, 0.22)
+    var glow := StandardMaterial3D.new()
+    glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    glow.albedo_color = Color(1.0, 0.7, 0.15)
+    bit.material = glow
+    sparks = CPUParticles3D.new()
+    sparks.mesh = bit
+    sparks.emitting = false
+    sparks.one_shot = true
+    sparks.explosiveness = 0.95
+    sparks.amount = 36
+    sparks.lifetime = 0.45
+    sparks.direction = Vector3.UP
+    sparks.spread = 75.0
+    sparks.initial_velocity_min = 4.0
+    sparks.initial_velocity_max = 11.0
+    sparks.gravity = Vector3(0, -18, 0)
+    sparks.particle_flag_align_y = true
+    add_child(sparks)
+    # som de pancada: ruído grave que some rápido
+    var rate := 22050
+    var length := 7000
+    var data := PackedByteArray()
+    data.resize(length * 2)
+    var rng := RandomNumberGenerator.new()
+    var low := 0.0
+    for i in length:
+        var t := float(i) / rate
+        low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.25)
+        var x := (low * 1.6 + sin(TAU * 70.0 * t)) * exp(-t * 16.0)
+        data.encode_s16(i * 2, int(clampf(x, -1.0, 1.0) * 26000.0))
+    var wav := AudioStreamWAV.new()
+    wav.format = AudioStreamWAV.FORMAT_16_BITS
+    wav.mix_rate = rate
+    wav.data = data
+    bang = AudioStreamPlayer.new()
+    bang.stream = wav
+    add_child(bang)
+
+func _impact(point: Vector3, strength: float) -> void:
+    if hit_wait > 0.0:
+        return
+    hit_wait = 0.3
+    shake = maxf(shake, strength)
+    jolt = maxf(jolt, strength)
+    sparks.position = point
+    sparks.restart()
+    bang.volume_db = linear_to_db(0.25 + 0.75 * strength)
+    bang.pitch_scale = randf_range(0.85, 1.15)
+    bang.play()
+    Input.vibrate_handheld(int(30.0 + 90.0 * strength))
+
+func _rail(delta: float) -> void:
+    var limit: float = 9.35 - SIZES[NetworkManager.car_id][1] / 2.0
+    var side := signf(lane)
+    if absf(lane) > limit:
+        var push := maxf(speed / 3.6 * sin(heading) * side, 0.0)
+        lane = side * limit
+        heading = -side * 0.05
+        if not on_rail:
+            var strength := clampf(push / 14.0, 0.2, 1.0)
+            speed *= 1.0 - 0.18 * strength
+            _impact(_point(distance, side * 9.35, 0.6), strength)
+        else:
+            # raspando: perde um pouco, mas nunca trava
+            speed = maxf(speed - 35.0 * delta, minf(speed, 80.0))
+            if speed > 90.0 and not sparks.emitting:
+                sparks.position = _point(distance, side * 9.35, 0.5)
+                sparks.restart()
+        on_rail = true
+    elif absf(lane) < limit - 0.25:
+        on_rail = false
+
 func _make_engine() -> AudioStreamWAV:
     var rate := 22050
     var data := PackedByteArray()
@@ -792,7 +875,7 @@ func _spawn_bots(count: int) -> void:
     for i in count:
         var node := _build_car((NetworkManager.car_id + i + 1) % NetworkManager.CARS.size(), 1 + (i + NetworkManager.color_id) % 7)
         add_child(node)
-        bots.append({"node": node, "distance": -6.0 - 7.0 * floorf(i / 2.0), "lane": -3.0 if i % 2 == 0 else 3.0, "speed": 0.0, "top": 265.0 + i * 24.0})
+        bots.append({"node": node, "car": (NetworkManager.car_id + i + 1) % NetworkManager.CARS.size(), "distance": -6.0 - 7.0 * floorf(i / 2.0), "lane": -3.0 if i % 2 == 0 else 3.0, "speed": 0.0, "top": 265.0 + i * 24.0})
         _place(node, bots[i]["distance"], bots[i]["lane"])
 
 func _bend(s: float) -> float:
@@ -809,6 +892,8 @@ func _drive_bots(delta: float) -> void:
         bot["speed"] = move_toward(bot["speed"], goal, (45.0 if goal > bot["speed"] else 130.0) * delta)
         bot["distance"] = d + bot["speed"] / 3.6 * delta
         bot["lane"] = move_toward(bot["lane"], sin(d / 70.0 + i * 1.7) * 5.0, 2.0 * delta)
+    _separate_bots()
+    for bot in bots:
         _place(bot["node"], bot["distance"], bot["lane"])
 
 func _place_now() -> int:
@@ -1011,13 +1096,9 @@ func _process(delta: float) -> void:
         lane += v * sin(heading) * delta
         distance += v * cos(heading) * delta
         hit_wait -= delta
-        if absf(lane) > 8.3:
-            lane = clampf(lane, -8.3, 8.3)
-            if hit_wait <= 0.0:
-                _crash(0.6)
-            heading = -signf(lane) * 0.08
         _drive_bots(delta)
         _check_cars()
+        _rail(delta)
         var ahead := wrapf(_yaw(distance + 25.0) - _yaw(distance + 25.0 + speed * 0.3), -PI, PI)
         warn_label.text = ("CURVA À DIREITA ▶▶" if ahead > 0.0 else "◀◀ CURVA À ESQUERDA") if absf(ahead) > 0.8 and speed > 170.0 else ""
         nitro_label.text = "NITRO %d%%" % int(nitro * 100.0)
@@ -1037,6 +1118,11 @@ func _process(delta: float) -> void:
     car.rotation.y -= heading * 1.3 + (steer * 0.35 if drifting else 0.0)
     car.rotation.z = lerpf(car.rotation.z, steer * minf(v / 64.0, 1.4) * 0.07, 8.0 * delta)
     _turn_wheels(v, delta)
+    # tranco da batida: a carroceria balança e volta ao normal
+    var wobble := sin(Time.get_ticks_msec() / 28.0) * jolt
+    car.rotation.z += wobble * 0.09
+    car.rotation.y += wobble * 0.05
+    jolt = move_toward(jolt, 0.0, 2.6 * delta)
     var target := _point(distance - 7.5, lane * 0.85, 2.9)
     var look := _point(distance + 8.0, lane * 0.7, 0.9)
     if (menu.visible or is_instance_valid(garage)) and not finished:
@@ -1050,6 +1136,8 @@ func _process(delta: float) -> void:
         camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.035 * fast * fast
     else:
         camera.position = camera.position.lerp(target, 1.0 - exp(-12.0 * delta))
+    camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.18 * shake * shake
+    shake = move_toward(shake, 0.0, 2.8 * delta)
     camera.fov = lerpf(camera.fov, 68.0 + 22.0 * fast, 4.0 * delta)
     camera.look_at(look)
     speed_label.modulate = Color.WHITE.lerp(Color(1.0, 0.2, 0.1), clampf((speed - 260.0) / 100.0, 0.0, 1.0))
@@ -1063,21 +1151,68 @@ func _process(delta: float) -> void:
     speed_label.text = "%d KM/H" % int(speed)
     time_label.text = "%02d:%05.2f" % [int(race_time / 60.0), fmod(race_time, 60.0)]
 
-func _crash(keep: float) -> void:
-    speed *= keep
-    hit_wait = 0.6
-    Input.vibrate_handheld(120)
-
 func _check_cars() -> void:
     var others: Array = bots.duplicate()
     for id in remote_cars:
-        others.append(NetworkManager.players.get(id, {}))
-    for data in others:
-        var gap := wrapf(float(data.get("distance", 0.0)) - distance, -LAP / 2.0, LAP / 2.0)
-        var side := float(data.get("lane", 0.0)) - lane
-        if absf(gap) < 4.3 and absf(side) < 1.9 and hit_wait <= 0.0:
-            _crash(0.6 if gap > 0.0 else 0.92)
-            lane -= (1.0 if side > 0.0 else -1.0) * 0.8
+        var data: Dictionary = NetworkManager.players.get(id, {}).duplicate()
+        data["distance"] = remote_cars[id].get_meta("s", data.get("distance", 0.0))
+        data["remote"] = true
+        others.append(data)
+    var mine: Array = SIZES[NetworkManager.car_id]
+    for other in others:
+        var size: Array = SIZES[int(other.get("car", 0))]
+        var gap := wrapf(float(other.get("distance", 0.0)) - distance, -LAP / 2.0, LAP / 2.0)
+        var side := float(other.get("lane", 0.0)) - lane
+        var deep_l: float = (mine[0] + size[0]) / 2.0 - absf(gap)
+        var deep_w: float = (mine[1] + size[1]) / 2.0 + 0.1 - absf(side)
+        if deep_l <= 0.0 or deep_w <= 0.0:
+            continue
+        var remote: bool = other.has("remote")
+        var theirs := float(other.get("speed", 0.0))
+        var point := _point(distance + gap / 2.0, lane + side / 2.0, 0.7)
+        var strength := 0.3
+        if deep_w < deep_l:
+            # lado a lado: os dois se afastam
+            var away := 1.0 if side >= 0.0 else -1.0
+            lane -= away * deep_w * (0.6 if remote else 0.5)
+            if not remote:
+                other["lane"] += away * deep_w * 0.5
+            heading = -away * 0.04
+            if hit_wait <= 0.0:
+                speed = maxf(speed - 8.0, minf(speed, 60.0))
+        elif gap > 0.0:
+            # bati na traseira
+            distance -= deep_l
+            var diff := maxf(speed - theirs, 0.0)
+            strength = clampf(diff / 90.0, 0.25, 1.0)
+            speed = maxf(speed - diff * 0.85 - 3.0 * strength, minf(speed, 50.0))
+            if not remote:
+                other["speed"] += diff * 0.4
+        else:
+            # bateram na minha traseira
+            var diff := maxf(theirs - speed, 0.0)
+            strength = clampf(diff / 90.0, 0.2, 0.8)
+            if remote:
+                distance += deep_l * 0.5
+            else:
+                other["distance"] -= deep_l
+                other["speed"] = minf(theirs, speed * 0.95)
+            speed = minf(speed + diff * 0.2, MAX_KMH)
+        _impact(point, strength)
+
+# os adversários também não se atravessam
+func _separate_bots() -> void:
+    for i in bots.size():
+        for j in range(i + 1, bots.size()):
+            var a: Dictionary = bots[i]
+            var b: Dictionary = bots[j]
+            var gap: float = b["distance"] - a["distance"]
+            var side: float = b["lane"] - a["lane"]
+            if absf(gap) < 4.6 and absf(side) < 2.1:
+                var away := 1.0 if side >= 0.0 else -1.0
+                var push := (2.1 - absf(side)) / 2.0
+                a["lane"] = clampf(a["lane"] - away * push, -8.0, 8.0)
+                b["lane"] = clampf(b["lane"] + away * push, -8.0, 8.0)
 
 func _move_remote_cars(delta: float) -> void:
     for id in remote_cars:
