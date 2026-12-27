@@ -2,7 +2,7 @@ extends Control
 ## Menu principal e telas de opções.
 const RED := Color(0.92, 0.06, 0.03)
 const GOLD := Color(1.0, 0.82, 0.15)
-const NAMES := ["GP BRASIL", "GP ITÁLIA", "GP JAPÃO", "GP ESPANHA", "GP CANADÁ"]
+const NAMES := ["GP BRASIL", "GP ITÁLIA", "GP JAPÃO", "GP ESPANHA", "GP CANADÁ", "PISTA LIVRE"]
 const LEVELS := ["FÁCIL", "MÉDIO", "DIFÍCIL"]
 var game: Node3D
 var page: Control
@@ -111,14 +111,14 @@ func home() -> void:
     name_box.text_changed.connect(game._rename)
     page.add_child(name_box)
     label("PILOTO  •  toque para mudar", 16, Vector2(v.x - 322, 102), page, Color(0.8, 0.85, 0.95))
-    var items := [["CORRIDA", "Escolha pista e nível", quick], ["CAMPEONATO", "5 GPs valendo pontos", cup], ["MULTIPLAYER", "Wi-Fi ou internet", game._open_multiplayer], ["GARAGEM", "Carros e cores", game._open_garage]]
-    var w := (v.x - 72.0 - 3 * 16.0) / 4.0
-    for i in 4:
-        var pos := Vector2(36 + i * (w + 16.0), v.y - 190)
+    var items := [["CORRIDA", "Escolha pista e nível", quick], ["CAMPEONATO", "5 GPs valendo pontos", cup], ["PISTA LIVRE", "Retas para acelerar", game.start_free], ["MULTIPLAYER", "Wi-Fi ou internet", game._open_multiplayer], ["GARAGEM", "Carros e cores", game._open_garage]]
+    var w := (v.x - 72.0 - 4 * 14.0) / 5.0
+    for i in 5:
+        var pos := Vector2(36 + i * (w + 14.0), v.y - 190)
         var b := button("", Rect2(pos, Vector2(w, 150)), page, items[i][2], Color(0.75, 0.04, 0.02, 0.95) if i == 0 else Color(0.05, 0.07, 0.12, 0.93))
         block(Rect2(20, 20, 46, 6), Color.WHITE if i == 0 else RED, b)
-        label(items[i][0], 30, Vector2(20, 46), b)
-        label(items[i][1], 17, Vector2(20, 100), b, Color(0.85, 0.88, 0.96))
+        label(items[i][0], 26, Vector2(20, 46), b)
+        label(items[i][1], 15, Vector2(20, 100), b, Color(0.85, 0.88, 0.96))
     label("Carros: Comrade1280, Han66st e Naudaff3D (CC BY 4.0)", 14, Vector2(36, v.y - 30), page, Color(0.6, 0.65, 0.75))
 
 func draw_map(map: Control, id: int) -> void:

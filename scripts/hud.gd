@@ -7,6 +7,8 @@ var pause_button: Button
 var tower: Array = []
 var font: Font
 var wait := 0.0
+var map_points := PackedVector2Array()
+var map_track := -1
 var redraw := 0.0
 var panels: Dictionary = {}
 
@@ -98,7 +100,7 @@ func _draw() -> void:
         rows[4] = mine
     panel(Rect2(18, 16, 270, 46 + rows.size() * 30))
     draw_rect(Rect2(18, 52, 270, 3), RED)
-    write(Vector2(32, 44), "VOLTA %d/%d" % [game.current_lap(), game.total_laps], 24)
+    write(Vector2(32, 44), "VOLTA LIVRE  %d" % game.current_lap() if game.free_mode else "VOLTA %d/%d" % [game.current_lap(), game.total_laps], 24)
     for k in rows.size():
         var i: int = rows[k]
         var y := 82 + k * 30
@@ -112,6 +114,13 @@ func _draw() -> void:
     panel(Rect2(v.x / 2 - 130, 14, 260, 66))
     write(Vector2(v.x / 2 - 116, 58), "P%d" % (mine + 1), 36, Color(1, 0.82, 0.15))
     write(Vector2(v.x / 2 - 30, 56), "%02d:%05.2f" % [int(game.race_time / 60.0), fmod(game.race_time, 60.0)], 28)
+    # tempos de volta
+    panel(Rect2(v.x / 2 - 130, 84, 260, 56))
+    write(Vector2(v.x / 2 - 118, 106), "VOLTA  %s" % clock(game.lap_clock), 18)
+    write(Vector2(v.x / 2 - 118, 130), "RECORDE  %s" % (clock(game.best_lap) if game.best_lap > 0.0 else "--:--"), 18, Color(0.75, 0.55, 1.0))
+    if game.in_draft:
+        write(Vector2(v.x / 2 - 60, v.y - 148), "VÁCUO ▲▲", 28, Color(0.3, 0.85, 1.0))
+    minimap(Rect2(v.x - 236, 100, 210, 210))
     # velocímetro e nitro
     var c := Vector2(v.x / 2, v.y - 78)
     panel(Rect2(c.x - 140, c.y - 52, 280, 116))
@@ -270,7 +279,7 @@ func loading(title: String, laps: int, id: int) -> ProgressBar:
     _rect(Rect2(70, v.y * 0.3, 10, 150), RED)
     var head := text(title, 64, screen)
     head.position = Vector2(104, v.y * 0.3)
-    var sub := text("%d VOLTAS  •  PREPARANDO O CIRCUITO" % laps, 24, screen, Color(0.65, 0.75, 0.9))
+    var sub := text("PREPARANDO O CIRCUITO" if laps > 50 else "%d VOLTAS  •  PREPARANDO O CIRCUITO" % laps, 24, screen, Color(0.65, 0.75, 0.9))
     sub.position = Vector2(108, v.y * 0.3 + 100)
     game.menu.minimap(Rect2(v.x - 500, v.y * 0.18, 420, 420), id, screen)
     var bar := ProgressBar.new()
@@ -281,3 +290,24 @@ func loading(title: String, laps: int, id: int) -> ProgressBar:
     bar.add_theme_stylebox_override("fill", style(RED, 6))
     screen.add_child(bar)
     return bar
+
+func clock(value: float) -> String:
+    return "%02d:%05.2f" % [int(value / 60.0), fmod(value, 60.0)]
+
+func spot(rect: Rect2, p: Vector3) -> Vector2:
+    return rect.position + Vector2(14, 14) + (Vector2(p.x, p.z) + Vector2(265, 265)) / 530.0 * (rect.size - Vector2(28, 28))
+
+func minimap(rect: Rect2) -> void:
+    panel(rect)
+    if map_track != game.track_id:
+        map_track = game.track_id
+        map_points = PackedVector2Array()
+        for p in game.track.get_baked_points():
+            map_points.append(spot(rect, p))
+    draw_polyline(map_points, Color(1, 1, 1, 0.85), 4.0)
+    draw_circle(map_points[0], 4.0, Color(1, 0.82, 0.15))
+    for bot in game.bots:
+        draw_circle(spot(rect, game._point(bot["distance"], 0.0, 0.0)), 5.0, Color(0.6, 0.7, 0.85))
+    for id in game.remote_cars:
+        draw_circle(spot(rect, game.remote_cars[id].position), 5.0, Color(0.3, 0.8, 1.0))
+    draw_circle(spot(rect, game.car.position), 7.0, RED)

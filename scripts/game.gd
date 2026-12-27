@@ -29,6 +29,20 @@ var worlds: Dictionary = {}
 var stepping := false
 var load_bar: ProgressBar
 var quality := 1
+var env: Environment
+var sky_mat: ProceduralSkyMaterial
+var extras: Node
+var free_mode := false
+# velocidade máxima, aceleração e aderência de cada carro
+const STATS := [[400, 1.0, 1.0], [410, 1.08, 1.02], [390, 0.95, 1.0], [385, 1.02, 1.08], [370, 1.12, 1.14], [388, 0.93, 0.98], [378, 0.9, 0.9], [372, 0.98, 1.1], [368, 0.86, 0.92], [420, 1.14, 1.05], [430, 1.1, 1.12]]
+var lap_clock := 0.0
+var last_lap := 0.0
+var best_lap := 0.0
+var lap_number := 1
+var lap_samples: Array = []
+var ghost_samples: Array = []
+var ghost: Node3D
+var in_draft := false
 var nature: Dictionary = {}
 const LEAF_SHADER := """
 shader_type spatial;
@@ -62,7 +76,7 @@ var bot_level := 1
 var models: Dictionary = {}
 var paint_shader: Shader
 var hill_shader: Shader
-const GP_NAMES := ["GP BRASIL", "GP ITÁLIA", "GP JAPÃO", "GP ESPANHA", "GP CANADÁ"]
+const GP_NAMES := ["GP BRASIL", "GP ITÁLIA", "GP JAPÃO", "GP ESPANHA", "GP CANADÁ", "PISTA LIVRE"]
 const DRIVERS := ["Silva", "Rocha", "Costa", "Lima", "Souza", "Alves", "Moraes", "Teixeira", "Duarte", "Prado", "Vidal", "Nunes", "Barros", "Reis"]
 # comprimento e largura de cada carro, na ordem da garagem
 const SIZES := [[4.24, 1.89], [3.91, 1.77], [4.36, 1.94], [3.95, 1.74], [3.25, 1.61], [4.38, 1.95], [5.18, 2.07], [3.94, 1.96], [4.61, 1.87], [4.3, 2.01], [4.4, 1.83]]
@@ -73,7 +87,14 @@ var drifting := false
 var nitro_label: Label
 var warn_label: Label
 var pos_label: Label
-const CIRCUIT := [[250, -80], [250, 40], [250, 150], [220, 230], [140, 240], [100, 170], [40, 125], [-30, 170], [-80, 250], [-180, 250], [-250, 180], [-230, 90], [-135, 60], [-125, -10], [-230, -60], [-260, -150], [-190, -240], [-60, -225], [0, -135], [75, -125], [135, -230], [220, -220]]
+const CIRCUITS := [
+    [[250,-120],[250,0],[250,130],[210,220],[124,230],[60,194],[-1,218],[-70,190],[-142,231],[-230,200],[-225,100],[-177,33],[-223,-54],[-250,-170],[-160,-240],[0,-240],[130,-240],[220,-220]],
+    [[250,-120],[250,0],[250,120],[250,215],[190,250],[60,250],[-51,244],[-110,213],[-168,241],[-240,225],[-250,120],[-250,-20],[-250,-160],[-200,-240],[-89,-234],[-29,-203],[35,-236],[140,-245],[220,-220]],
+    [[250,-120],[250,0],[250,110],[208,185],[138,161],[95,101],[36,98],[0,169],[-60,240],[-170,235],[-194,153],[-132,97],[-133,29],[-202,-10],[-250,-80],[-220,-170],[-130,-180],[-60,-100],[30,-110],[65,-210],[160,-250],[225,-215]],
+    [[250,-120],[250,0],[250,140],[190,230],[80,210],[40,110],[-48,86],[-102,178],[-180,240],[-250,170],[-234,47],[-178,-23],[-223,-111],[-220,-210],[-120,-245],[-20,-180],[50,-90],[125,-114],[155,-177],[200,-193]],
+    [[250,-120],[250,0],[250,120],[250,200],[215,245],[150,235],[130,170],[95,110],[20,90],[-50,130],[-90,210],[-170,245],[-240,200],[-245,110],[-170,50],[-130,-30],[-190,-90],[-245,-160],[-200,-240],[-100,-245],[20,-240],[130,-240],[220,-220]],
+    [[250,-150],[250,0],[250,150],[210,232],[100,250],[-100,250],[-210,232],[-250,150],[-250,40],[-215,-20],[-250,-90],[-250,-170],[-200,-240],[-80,-250],[100,-250],[210,-232]]
+]
 var banner: Label
 var overlay: Control
 const COLORS := [Color(0, 0, 0), Color(0.8, 0.02, 0.02), Color(0.02, 0.15, 0.8), Color(1.0, 0.65, 0.0), Color(0.02, 0.5, 0.12), Color(1.0, 0.22, 0.0), Color(0.35, 0.02, 0.6), Color(0.85, 0.87, 0.9), Color(0.012, 0.012, 0.014)]
@@ -154,6 +175,11 @@ func _ready() -> void:
     ui.set_script(load("res://scripts/hud.gd"))
     ui.set("game", self)
     hud.add_child(ui)
+    extras = Node.new()
+    extras.set_script(load("res://scripts/extras.gd"))
+    extras.set("game", self)
+    add_child(extras)
+    extras.climate(track_id)
     _show_menu()
     NetworkManager.players_changed.connect(_sync_remote_cars)
     NetworkManager.race_started.connect(_on_net_start)
@@ -164,6 +190,8 @@ func _load_track(id: int) -> void:
             node.visible = false
     track_id = id
     _build_track()
+    if extras:
+        extras.climate(id)
     NetworkManager.track_len = LAP
     if worlds.has(id):
         for node in worlds[id]:
@@ -175,13 +203,7 @@ func _load_track(id: int) -> void:
 
 # os 5 circuitos são variações do mesmo desenho: espelhado e no sentido contrário
 func _layout(id: int) -> Array:
-    var points: Array = CIRCUIT.duplicate()
-    if id == 2 or id == 4:
-        points = points.slice(1)
-        points.reverse()
-        points.push_front(CIRCUIT[0])
-    var flip := Vector2(-1.0 if id == 1 or id == 4 else 1.0, -1.0 if id == 3 else 1.0)
-    return points.map(func(p): return [p[0] * flip.x, p[1] * flip.y])
+    return CIRCUITS[id]
 
 func curve_for(id: int) -> Curve3D:
     var curve := Curve3D.new()
@@ -289,8 +311,8 @@ func _scatter(mesh: Mesh, mat: Material, list: Array) -> void:
     add_child(node)
 
 func _build_base() -> void:
-    var env := Environment.new()
-    var sky_mat := ProceduralSkyMaterial.new()
+    env = Environment.new()
+    sky_mat = ProceduralSkyMaterial.new()
     sky_mat.sky_top_color = Color(0.1, 0.36, 0.8)
     sky_mat.sky_horizon_color = Color(0.72, 0.84, 0.95)
     sky_mat.ground_horizon_color = Color(0.5, 0.6, 0.55)
@@ -585,6 +607,7 @@ func _forest() -> void:
     torus.outer_radius = 0.55
     torus.rings = 10
     torus.ring_segments = 6
+    _ads()
     var tyre := _model([[[torus], _leaf(Color.WHITE)]])
     tyre.set_meta("fixed", true)
     var stacks: Array = []
@@ -725,6 +748,97 @@ func _ridge(radius: float, low: float, high: float, foot: Color, top: Color, see
     mat.cull_mode = BaseMaterial3D.CULL_DISABLED
     mi.material_override = mat
     add_child(mi)
+
+# propagandas na barreira, dos dois lados
+func _ads() -> void:
+    var names := ["kinex", "malvadeza", "fraga"]
+    var lists: Array = [[], [], []]
+    var s := 6.0
+    var n := 0
+    while s < LAP:
+        for side in [-1.0, 1.0]:
+            var basis_value := Basis(Vector3.UP, _yaw(s) - side * PI / 2.0)
+            lists[(n + (1 if side > 0.0 else 0)) % 3].append([Transform3D(basis_value, _point(s, side * 9.38, 0.75)), Color.WHITE])
+        n += 1
+        s += 14.0
+    for i in 3:
+        var img := (load("res://assets/ads/%s.png" % names[i]) as Texture2D).get_image()
+        if img.is_compressed():
+            img.decompress()
+        img.generate_mipmaps()
+        var mat := StandardMaterial3D.new()
+        mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+        mat.albedo_texture = ImageTexture.create_from_image(img)
+        var quad := QuadMesh.new()
+        quad.size = Vector2(10.0, 0.94)
+        quad.material = mat
+        quad.set_meta("fixed", true)
+        _plant(quad, lists[i], 260.0, false)
+
+func _record_file() -> ConfigFile:
+    var cfg := ConfigFile.new()
+    cfg.load("user://records.cfg")
+    return cfg
+
+func _load_record() -> void:
+    var cfg := _record_file()
+    best_lap = float(cfg.get_value("track%d" % track_id, "time", 0.0))
+    ghost_samples = cfg.get_value("track%d" % track_id, "ghost", [])
+    if is_instance_valid(ghost):
+        ghost.queue_free()
+    ghost = null
+    if ghost_samples.is_empty() or NetworkManager.players.size() > 1:
+        return
+    ghost = _build_car(NetworkManager.car_id, 0)
+    var glass := StandardMaterial3D.new()
+    glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    glass.albedo_color = Color(0.3, 0.8, 1.0, 0.28)
+    for mesh in ghost.find_children("*", "MeshInstance3D", true, false):
+        mesh.material_override = glass
+    add_child(ghost)
+    ghost.hide()
+
+# cronometra cada volta, guarda o recorde e move o carro fantasma
+func _laps_and_ghost(delta: float) -> void:
+    lap_clock += delta
+    while lap_samples.size() < int(lap_clock * 10.0):
+        lap_samples.append(Vector2(distance - (lap_number - 1) * LAP, lane))
+    if distance >= lap_number * LAP:
+        last_lap = lap_clock
+        if best_lap <= 0.0 or lap_clock < best_lap:
+            best_lap = lap_clock
+            ghost_samples = lap_samples
+            var cfg := _record_file()
+            cfg.set_value("track%d" % track_id, "time", best_lap)
+            cfg.set_value("track%d" % track_id, "ghost", ghost_samples)
+            cfg.save("user://records.cfg")
+            if lap_number < total_laps:
+                _announce_lap("NOVO RECORDE!", Color(0.6, 0.35, 1.0))
+        lap_number += 1
+        lap_clock = 0.0
+        lap_samples = []
+    if is_instance_valid(ghost):
+        var i := int(lap_clock * 10.0)
+        ghost.visible = i + 1 < ghost_samples.size()
+        if ghost.visible:
+            var p: Vector2 = ghost_samples[i].lerp(ghost_samples[i + 1], fposmod(lap_clock * 10.0, 1.0))
+            _place(ghost, p.x, p.y)
+
+# vácuo: colado atrás de alguém o carro ganha velocidade
+func _draft(delta: float, gas: bool) -> void:
+    in_draft = false
+    if not gas or speed < 150.0:
+        return
+    var others: Array = bots.duplicate()
+    for id in remote_cars:
+        others.append(NetworkManager.players.get(id, {}))
+    for other in others:
+        var gap := wrapf(float(other.get("distance", 0.0)) - distance, -LAP / 2.0, LAP / 2.0)
+        if gap > 4.5 and gap < 28.0 and absf(float(other.get("lane", 0.0)) - lane) < 1.7:
+            in_draft = true
+    if in_draft:
+        speed = minf(speed + 50.0 * delta, maxf(speed, 450.0))
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
     var mi := MeshInstance3D.new()
@@ -1060,7 +1174,7 @@ func _build_hud() -> void:
     laps_label = _label("", 30, Vector2(v.x - 260, 24))
     nitro_label = _label("", 26, Vector2(38, 122))
     pos_label = _label("", 30, Vector2(v.x - 260, 68))
-    warn_label = _label("", 40, Vector2(v.x / 2.0 - 160, 86))
+    warn_label = _label("", 40, Vector2(v.x / 2.0 - 160, 146))
     warn_label.add_theme_color_override("font_color", Color(1.0, 0.75, 0.1))
     _pad("nitro", "NITRO", Rect2(v.x - 420, v.y - 360, 160, 150))
     _pad("left", "◀", Rect2(40, v.y - 210, 180, 170))
@@ -1114,6 +1228,8 @@ func _title(text_value: String, size: int, color: Color, box: Node) -> Label:
     return l
 
 func _show_menu() -> void:
+    if is_instance_valid(ghost):
+        ghost.queue_free()
     car.show()
     menu.home()
     distance = maxf(distance, 0.0)
@@ -1156,10 +1272,16 @@ func _start_race() -> void:
     var ids: Array = NetworkManager.players.keys()
     ids.sort()
     var solo := ids.size() < 2
-    var slot := 5 if solo else maxi(ids.find(multiplayer.get_unique_id()), 0)
-    _spawn_bots(7 if solo else 0)
+    var slot := (0 if free_mode else 5) if solo else maxi(ids.find(multiplayer.get_unique_id()), 0)
+    _spawn_bots(7 if solo and not free_mode else 0)
     _clear_podium()
     countdown = 4.6
+    lap_clock = 0.0
+    last_lap = 0.0
+    lap_number = 1
+    lap_samples = []
+    in_draft = false
+    _load_record()
     slip = 0.0
     yaw_view = 0.0
     lane_view = lane
@@ -1250,11 +1372,20 @@ func quit_race() -> void:
 func start_championship(laps: Array, level: int) -> void:
     NetworkManager.close_session()
     bot_level = level
+    free_mode = false
     champ = {"round": 0, "laps": laps, "points": {}}
     _race_round()
 
+func start_free() -> void:
+    NetworkManager.close_session()
+    champ = {}
+    free_mode = true
+    total_laps = 99
+    _load_and_start(5)
+
 func start_quick(id: int, laps: int, level: int) -> void:
     NetworkManager.close_session()
+    free_mode = false
     champ = {}
     bot_level = level
     total_laps = laps
@@ -1500,6 +1631,7 @@ func _on_net_start(laps: int) -> void:
     if is_instance_valid(lobby):
         lobby.hide()
     champ = {}
+    free_mode = false
     _load_track(0)
     total_laps = laps
     _start_race()
@@ -1530,7 +1662,7 @@ func _process(delta: float) -> void:
         boosting = go and _held("nitro") and nitro > 0.0 and not finished
         if boosting:
             nitro = maxf(nitro - delta / 3.0, 0.0)
-            speed = move_toward(speed, NITRO_KMH, 80.0 * delta)
+            speed = move_toward(speed, STATS[NetworkManager.car_id][0] + 100.0, 80.0 * delta)
         else:
             nitro = minf(nitro + delta / (4.0 if drifting else 14.0), 1.0)
         if boosting:
@@ -1541,12 +1673,13 @@ func _process(delta: float) -> void:
             speed = move_toward(speed, 0.0, 150.0 * delta)
         elif gas:
             var pull := 62.0 if speed < 120.0 else 36.0 if speed < 230.0 else 20.0 if speed < 320.0 else 12.0
-            speed = move_toward(speed, MAX_KMH, (pull if speed < MAX_KMH else 40.0) * delta)
+            var top: float = STATS[NetworkManager.car_id][0]
+            speed = move_toward(speed, top, (pull * STATS[NetworkManager.car_id][1] if speed < top else 40.0) * delta)
         else:
             speed = move_toward(speed, 0.0, 28.0 * delta)
         v = speed / 3.6
         var bend := wrapf(_yaw(distance - 4.0) - _yaw(distance + 4.0), -PI, PI) / 8.0
-        var turn := steer * 1.8 * clampf(v / 10.0, 0.0, 1.0) * (1.0 - 0.45 * minf(v / 64.0, 1.2))
+        var turn: float = STATS[NetworkManager.car_id][2] * (0.85 if track_id == 2 else 1.0) * steer * 1.8 * clampf(v / 10.0, 0.0, 1.0) * (1.0 - 0.45 * minf(v / 64.0, 1.2))
         var wild := clampf((speed - 260.0) / 140.0, 0.0, 1.0)
         var t := Time.get_ticks_msec() / 1000.0
         heading += (turn * (1.0 + 0.5 * wild + (1.0 if drifting else 0.0)) - bend * v * 0.55) * delta
@@ -1564,6 +1697,9 @@ func _process(delta: float) -> void:
         if go:
             _drive_bots(delta)
         _check_cars()
+        if go and not finished:
+            _laps_and_ghost(delta)
+            _draft(delta, gas)
         _rail(delta)
         var ahead := wrapf(_yaw(distance + 25.0) - _yaw(distance + 25.0 + speed * 0.3), -PI, PI)
         warn_label.text = ("CURVA À DIREITA ▶▶" if ahead > 0.0 else "◀◀ CURVA À ESQUERDA") if absf(ahead) > 0.8 and speed > 170.0 else ""

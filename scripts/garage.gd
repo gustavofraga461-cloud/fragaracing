@@ -6,6 +6,7 @@ var stage: Node3D
 var model: Node3D
 var title: Label
 var cars: Array = []
+var bars: Array = []
 var swatches: Array = []
 var turn := 2.5
 var idle := 2.0
@@ -22,7 +23,7 @@ func _ready() -> void:
     title.size.x = v.x
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     menu.button("‹", Rect2(36, v.y * 0.4, 86, 120), self, step.bind(-1))
-    menu.button("›", Rect2(v.x - 122, v.y * 0.4, 86, 120), self, step.bind(1))
+    menu.button("›", Rect2(v.x - 122, v.y * 0.52, 86, 120), self, step.bind(1))
     var colors: Array = game.COLORS
     var start := v.x / 2.0 - colors.size() * 37.0
     for i in colors.size():
@@ -35,6 +36,11 @@ func _ready() -> void:
         b.add_theme_font_size_override("font_size", 17)
         b.clip_text = true
         cars.append(b)
+    var names := ["VELOCIDADE", "ACELERAÇÃO", "ADERÊNCIA"]
+    for k in 3:
+        menu.label(names[k], 18, Vector2(v.x - 290, 180 + k * 54), self)
+        menu.block(Rect2(v.x - 290, 208 + k * 54, 230, 10), Color(1, 1, 1, 0.15), self)
+        bars.append(menu.block(Rect2(v.x - 290, 208 + k * 54, 100, 10), RED, self))
     refresh()
 
 func part(mesh: Mesh, pos: Vector3, mat: Material) -> void:
@@ -91,6 +97,10 @@ func refresh() -> void:
     model = game._build_car(NetworkManager.car_id, NetworkManager.color_id)
     stage.add_child(model)
     title.text = str(NetworkManager.CARS[NetworkManager.car_id][1]).to_upper()
+    var stat: Array = game.STATS[NetworkManager.car_id]
+    var values := [(stat[0] - 340.0) / 90.0, (stat[1] - 0.7) / 0.45, (stat[2] - 0.7) / 0.45]
+    for k in bars.size():
+        bars[k].size.x = 230.0 * clampf(values[k], 0.1, 1.0)
     var menu: Control = game.menu
     for i in cars.size():
         var on: bool = i == NetworkManager.car_id
