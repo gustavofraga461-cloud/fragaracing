@@ -117,7 +117,8 @@ static func build(game: Node3D) -> void:
         stand.mesh = mesh
         stand.position = game._point(at, side * 15.0, 0.0)
         stand.rotation.y = game._yaw(at) + (0.0 if side > 0.0 else PI)
-        stand.visibility_range_end = 330.0
+        stand.visibility_range_end = 230.0
+        stand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         game.add_child(stand)
         for i in 2:
             var flag := MeshInstance3D.new()
@@ -156,4 +157,5 @@ static func build(game: Node3D) -> void:
         var node := MultiMeshInstance3D.new()
         node.multimesh = mm
         node.material_override = fan
+        node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         game.add_child(node)

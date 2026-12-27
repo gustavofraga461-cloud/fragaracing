@@ -351,7 +351,7 @@ func _build_base() -> void:
     sun.light_energy = 1.4
     sun.shadow_enabled = true
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-    sun.directional_shadow_max_distance = 36.0
+    sun.directional_shadow_max_distance = 26.0
     add_child(sun)
 
     var ground := MeshInstance3D.new()
@@ -583,7 +583,7 @@ func _forest() -> void:
     var green := func() -> Color: return Color(rng.randf_range(0.7, 1.15), rng.randf_range(0.75, 1.05), rng.randf_range(0.7, 1.0))
     var petals := [Color(1.0, 0.8, 0.05), Color(0.9, 0.15, 0.1), Color(0.9, 0.9, 0.95), Color(0.55, 0.25, 0.85)]
     # malha, quantidade, distância mín., máx., tamanho mín., máx., alcance, sombra
-    var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 330.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 300.0, false], [far_pine, 750, 60.0, 150.0, 1.3, 2.3, 430.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
+    var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 220.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 200.0, false], [far_pine, 750, 60.0, 150.0, 1.3, 2.3, 300.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 130.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 120.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 55.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 40.0, false]]
     var step := 0
     for kind in kinds:
         step += 1
@@ -1190,12 +1190,12 @@ func _build_hud() -> void:
 func apply_quality() -> void:
     quality = 2
     var view := get_viewport()
-    view.scaling_3d_scale = 1.0
+    view.scaling_3d_scale = 0.9
     view.msaa_3d = Viewport.MSAA_2X
-    Engine.max_fps = 0
+    Engine.max_fps = 60
 
 func _thin(node: MultiMeshInstance3D) -> void:
-    node.multimesh.visible_instance_count = int(node.multimesh.instance_count * [0.4, 0.7, 1.0][quality])
+    node.multimesh.visible_instance_count = int(node.multimesh.instance_count * [0.4, 0.55, 0.7][quality])
 
 func _rename(value: String) -> void:
     var clean := value.strip_edges()

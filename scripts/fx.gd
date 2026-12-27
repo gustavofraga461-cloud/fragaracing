@@ -35,11 +35,13 @@ static func flat(width: float, length: float) -> PlaneMesh:
     return p
 
 ## Faróis, lanternas e o clarão no asfalto.
-static func car_lights(car: Node3D, length: float) -> Node3D:
+static func car_lights(car: Node3D, length: float, road: bool) -> Node3D:
     var root := Node3D.new()
     root.name = "Lights"
     car.add_child(root)
-    piece(root, flat(5.5, 13.0), Vector3(0, 0.07, -length / 2.0 - 5.5), glow(Color(1.0, 0.95, 0.75, 0.55)))
+    # o clarão no asfalto é só o do seu carro
+    if road:
+        piece(root, flat(5.0, 11.0), Vector3(0, 0.07, -length / 2.0 - 4.5), glow(Color(1.0, 0.95, 0.75, 0.6)))
     var bulb := QuadMesh.new()
     bulb.size = Vector2(0.55, 0.4)
     var white := glow(Color(1.0, 0.97, 0.85, 1.0))
@@ -69,32 +71,17 @@ static func beam(parent: Node3D, at: Vector3, color: Color, width: float) -> voi
     lamp.light_energy = 5.0
     parent.add_child(lamp)
 
-## Corrida noturna: placas acesas e poças de luz na pista.
+## Corrida noturna: só um filete de luz em cima das placas.
 static func night_track(game: Node3D) -> void:
     var tube := QuadMesh.new()
     tube.size = Vector2(10.0, 0.14)
     tube.material = glow(Color(1.0, 0.95, 0.85, 0.9), false)
-    var halo := QuadMesh.new()
-    halo.size = Vector2(12.0, 2.6)
-    halo.material = glow(Color(0.35, 0.55, 1.0, 0.35))
-    var pool := flat(11.0, 11.0)
-    pool.material = glow(Color(1.0, 0.9, 0.65, 0.3))
-    for mesh in [tube, halo, pool]:
-        mesh.set_meta("fixed", true)
+    tube.set_meta("fixed", true)
     var tubes: Array = []
-    var halos: Array = []
-    var pools: Array = []
     var s := 6.0
-    var n := 0
     while s < game.LAP:
         for side in [-1.0, 1.0]:
             var turn := Basis(Vector3.UP, game._yaw(s) - side * PI / 2.0)
             tubes.append([Transform3D(turn, game._point(s, side * 9.3, 1.32)), Color.WHITE])
-            halos.append([Transform3D(turn, game._point(s, side * 9.25, 0.85)), Color.WHITE])
-        if n % 3 == 0:
-            pools.append([Transform3D(Basis.IDENTITY, game._point(s, 3.0 if n % 6 == 0 else -3.0, 0.05)), Color.WHITE])
         s += 14.0
-        n += 1
-    game._plant(tube, tubes, 260.0, false)
-    game._plant(halo, halos, 200.0, false)
-    game._plant(pool, pools, 220.0, false)
+    game._plant(tube, tubes, 180.0, false)

@@ -10,6 +10,8 @@ var crowd: AudioStreamPlayer
 var hint: Label
 var step := -1
 var step_time := 0.0
+var scale_now := 0.9
+var tune_wait := 2.0
 const Fx := preload("res://scripts/fx.gd")
 
 func _ready() -> void:
@@ -115,6 +117,7 @@ func climate(id: int) -> void:
     sky.sky_cover_modulate = Color(0.08, 0.1, 0.18) if id == 4 else c[1].lerp(Color.WHITE, 0.6)
     game.sun.light_color = c[2]
     game.sun.light_energy = c[3]
+    game.sun.shadow_enabled = id != 4
     game.sun.rotation_degrees = Vector3(-18 if id == 0 else -48, -30, 0)
     var env: Environment = game.env
     env.ambient_light_sky_contribution = 0.4
@@ -129,7 +132,8 @@ func _process(delta: float) -> void:
     music.stream_paused = not in_menu
     rain.emitting = game.track_id == 2 and not is_instance_valid(game.garage)
     rain.position = game.camera.position + Vector3(0, 7, 0) - game.camera.global_basis.z * 8.0
-    headlight.visible = game.track_id == 4 and not is_instance_valid(game.garage)
+    headlight.visible = false
+    tune(delta, racing)
     var car: Node3D = game.car
     headlight.position = car.position + Vector3(0, 1.1, 0) - car.basis.z * 2.0
     headlight.rotation = Vector3(-0.1, car.rotation.y, 0)
@@ -153,7 +157,7 @@ func light_cars() -> void:
         var node: Node3D = item[0]
         var lights := node.get_node_or_null("Lights") as Node3D
         if lights == null and night:
-            lights = Fx.car_lights(node, game.SIZES[item[1]][0])
+            lights = Fx.car_lights(node, game.SIZES[item[1]][0], node == game.car)
         if lights:
             lights.visible = night
 
@@ -192,3 +196,18 @@ func teach(delta: float, racing: bool) -> void:
             var cfg := ConfigFile.new()
             cfg.set_value("t", "done", true)
             cfg.save("user://tutorial.cfg")
+
+# ajusta a resolução sozinho: baixa quando o FPS cai e sobe quando sobra folga
+func tune(delta: float, racing: bool) -> void:
+    tune_wait -= delta
+    if tune_wait > 0.0:
+        return
+    tune_wait = 1.0
+    var fps := Engine.get_frames_per_second()
+    var view := get_viewport()
+    if racing and fps < 52.0:
+        scale_now = maxf(scale_now - (0.1 if fps < 40.0 else 0.05), 0.6)
+    elif fps > 58.0:
+        scale_now = minf(scale_now + 0.025, 0.95)
+    view.scaling_3d_scale = scale_now
+    view.msaa_3d = Viewport.MSAA_2X if scale_now > 0.82 else Viewport.MSAA_DISABLED
