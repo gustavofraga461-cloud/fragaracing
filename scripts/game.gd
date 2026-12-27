@@ -808,7 +808,7 @@ func _laps_and_ghost(delta: float) -> void:
             var cfg := _record_file()
             cfg.set_value("track%d" % track_id, "time", best_lap)
             cfg.set_value("track%d" % track_id, "ghost", ghost_samples)
-            cfg.save("user://records.cfg")
+            WorkerThreadPool.add_task(cfg.save.bind("user://records.cfg"))
             if lap_number < total_laps:
                 _announce_lap("NOVO RECORDE!", Color(0.6, 0.35, 1.0))
         lap_number += 1

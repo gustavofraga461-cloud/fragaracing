@@ -11,7 +11,8 @@ var hint: Label
 var step := -1
 var step_time := 0.0
 var scale_now := 0.9
-var tune_wait := 2.0
+var tune_wait := 3.0
+var slow := 0
 const Fx := preload("res://scripts/fx.gd")
 
 func _ready() -> void:
@@ -197,17 +198,20 @@ func teach(delta: float, racing: bool) -> void:
             cfg.set_value("t", "done", true)
             cfg.save("user://tutorial.cfg")
 
-# ajusta a resolução sozinho: baixa quando o FPS cai e sobe quando sobra folga
+# ajusta a resolução sozinho, poucas vezes: cada troca pode dar um engasgo
 func tune(delta: float, racing: bool) -> void:
+    if not racing:
+        tune_wait = 3.0
+        slow = 0
+        return
     tune_wait -= delta
     if tune_wait > 0.0:
         return
-    tune_wait = 1.0
-    var fps := Engine.get_frames_per_second()
-    var view := get_viewport()
-    if racing and fps < 52.0:
-        scale_now = maxf(scale_now - (0.1 if fps < 40.0 else 0.05), 0.6)
-    elif fps > 58.0:
-        scale_now = minf(scale_now + 0.025, 0.95)
-    view.scaling_3d_scale = scale_now
-    view.msaa_3d = Viewport.MSAA_2X if scale_now > 0.82 else Viewport.MSAA_DISABLED
+    tune_wait = 2.0
+    # só baixa depois de ficar lento duas medições seguidas, e não volta a subir na corrida
+    slow = slow + 1 if Engine.get_frames_per_second() < 45.0 else 0
+    if slow >= 2 and scale_now > 0.7:
+        slow = 0
+        scale_now -= 0.1
+        tune_wait = 8.0
+        get_viewport().scaling_3d_scale = scale_now
