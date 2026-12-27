@@ -116,6 +116,8 @@ func climate(id: int) -> void:
     game.sun.light_energy = c[3]
     game.sun.rotation_degrees = Vector3(-18 if id == 0 else -48, -30, 0)
     var env: Environment = game.env
+    env.ambient_light_sky_contribution = 0.4
+    env.ambient_light_color = Color(0.56, 0.54, 0.5) if id != 4 else Color(0.2, 0.22, 0.32)
     env.ambient_light_energy = c[4]
     env.fog_density = c[5]
     env.fog_light_color = c[6]

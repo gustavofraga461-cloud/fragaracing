@@ -33,6 +33,11 @@ var env: Environment
 var sky_mat: ProceduralSkyMaterial
 var extras: Node
 var free_mode := false
+const Arena := preload("res://scripts/arena.gd")
+var use_wheel := false
+var assist := false
+var wheel: Control
+var stand_spots: Array = []
 # velocidade máxima, aceleração e aderência de cada carro
 const STATS := [[400, 1.0, 1.0], [410, 1.08, 1.02], [390, 0.95, 1.0], [385, 1.02, 1.08], [370, 1.12, 1.14], [388, 0.93, 0.98], [378, 0.9, 0.9], [372, 0.98, 1.1], [368, 0.86, 0.92], [420, 1.14, 1.05], [430, 1.1, 1.12]]
 var lap_clock := 0.0
@@ -180,6 +185,12 @@ func _ready() -> void:
     extras.set("game", self)
     add_child(extras)
     extras.climate(track_id)
+    load_options()
+    wheel = Control.new()
+    wheel.set_script(load("res://scripts/wheel.gd"))
+    hud.add_child(wheel)
+    wheel.position = Vector2(40, get_viewport().get_visible_rect().size.y - 320)
+    wheel.hide()
     _show_menu()
     NetworkManager.players_changed.connect(_sync_remote_cars)
     NetworkManager.race_started.connect(_on_net_start)
@@ -357,9 +368,13 @@ func _progress(value: float) -> void:
         await get_tree().process_frame
 
 func _build_world() -> void:
-    var asphalt := Color(0.045, 0.047, 0.052)
+    var asphalt := Color(0.052, 0.049, 0.046)
     var white := Color(0.85, 0.85, 0.85)
     _texture_road(_ribbon(-7.0, 7.0, 0.0, 0.0, asphalt, asphalt))
+    for track_side in [-3.0, 3.0]:
+        for tyre_side in [-0.8, 0.8]:
+            var at_off: float = track_side + tyre_side
+            _ribbon(at_off - 0.3, at_off + 0.3, 0.006, 0.006, Color(0.026, 0.025, 0.024), Color(0.033, 0.031, 0.029))
     await _progress(20.0)
     for side in [-1.0, 1.0]:
         _ribbon(side * 6.6, side * 6.4, 0.015, 0.015, white, white)
@@ -401,9 +416,10 @@ func _build_world() -> void:
 
 func _grass() -> StandardMaterial3D:
     var ramp := Gradient.new()
-    ramp.set_color(0, Color(0.07, 0.17, 0.04))
-    ramp.set_color(1, Color(0.36, 0.47, 0.14))
-    ramp.add_point(0.45, Color(0.13, 0.27, 0.06))
+    ramp.set_color(0, Color(0.19, 0.13, 0.07))
+    ramp.set_color(1, Color(0.27, 0.32, 0.13))
+    ramp.add_point(0.3, Color(0.09, 0.17, 0.05))
+    ramp.add_point(0.45, Color(0.13, 0.23, 0.07))
     ramp.add_point(0.72, Color(0.24, 0.36, 0.09))
     var img := _noise_image(Vector2i(256, 256), 0.035, ramp)
     img.generate_mipmaps()
@@ -510,6 +526,9 @@ func _forest() -> void:
         s += 6.0
     var wood := _mat(Color(0.14, 0.08, 0.04), 0.0, 1.0)
     var bark: Array = [_lumpy(_cone(0.34, 0.2, 2.4, 7), 0.08, Vector3(0, 1.2, 0), noise)]
+    stand_spots = []
+    for spot in Arena.spots(self):
+        stand_spots.append(_point(spot[0], spot[1] * 19.0, 0.0))
     var needles := _foliage("branch")
     var leaves := _foliage("leaves")
     var pine_st := _begin()
@@ -555,7 +574,7 @@ func _forest() -> void:
     far_pine.surface_set_material(0, _foliage("pine_far"))
     var rock := _model([[[_lumpy(_ball(0.6), 0.7, Vector3(0, 0.2, 0), noise)], _leaf(Color(0.3, 0.3, 0.32))]])
     var flower := _model([[[_lumpy(_ball(0.14), 0.1, Vector3(0, 0.3, 0), noise)], _leaf(Color.WHITE)]])
-    var green := func() -> Color: return Color(rng.randf_range(0.8, 1.35), rng.randf_range(0.85, 1.2), rng.randf_range(0.7, 1.1))
+    var green := func() -> Color: return Color(rng.randf_range(0.7, 1.15), rng.randf_range(0.75, 1.05), rng.randf_range(0.7, 1.0))
     var petals := [Color(1.0, 0.8, 0.05), Color(0.9, 0.15, 0.1), Color(0.9, 0.9, 0.95), Color(0.55, 0.25, 0.85)]
     # malha, quantidade, distância mín., máx., tamanho mín., máx., alcance, sombra
     var kinds := [[pine, 450, 13.0, 60.0, 0.8, 1.5, 330.0, true], [oak, 280, 13.0, 55.0, 0.7, 1.3, 300.0, false], [far_pine, 750, 60.0, 150.0, 1.3, 2.3, 430.0, false], [bush, 450, 11.0, 32.0, 0.6, 1.4, 190.0, false], [rock, 160, 11.0, 40.0, 0.4, 1.6, 190.0, false], [tuft, 900, 10.2, 22.0, 0.7, 1.5, 90.0, false], [flower, 400, 10.2, 18.0, 0.7, 1.3, 70.0, false]]
@@ -575,6 +594,9 @@ func _forest() -> void:
                     for r in road.get(cell + Vector2i(dx, dz), []):
                         if p.distance_squared_to(r) < kind[2] * kind[2] * 0.94:
                             blocked = true
+            for centre_point in stand_spots:
+                if p.distance_squared_to(centre_point) < 210.0:
+                    blocked = true
             if blocked:
                 continue
             var k := rng.randf_range(kind[4], kind[5])
@@ -582,8 +604,8 @@ func _forest() -> void:
             var tint: Color = petals[rng.randi() % 4] if kind[0] == flower else green.call()
             items.append([Transform3D(basis_value, p), tint])
         _plant(kind[0], items, kind[6], kind[7])
-    _ridge(620.0, 45.0, 75.0, Color(0.11, 0.2, 0.12), Color(0.3, 0.32, 0.3), 3)
-    _ridge(820.0, 90.0, 150.0, Color(0.2, 0.3, 0.42), Color(0.38, 0.47, 0.6), 9)
+    _ridge(620.0, 45.0, 75.0, Color(0.035, 0.085, 0.045), Color(0.16, 0.15, 0.13), 3)
+    _ridge(820.0, 90.0, 150.0, Color(0.06, 0.11, 0.14), Color(0.2, 0.2, 0.22), 9)
     # placas de patrocínio e pilhas de pneus
     var x := 120.0
     var names := ["FRAGA RACING", "NITRO", "FRAGA MOTORS", "ACELERA!"]
@@ -645,42 +667,8 @@ func _decorate(rng: RandomNumberGenerator) -> void:
     lamp.size = Vector3(0.9, 0.3, 0.5)
     _scatter(pole, _mat(Color(0.2, 0.22, 0.25), 0.6, 0.4), poles)
     _scatter(lamp, _mat(Color(1.0, 0.9, 0.6)), lamps)
-    var concrete := _mat(Color(0.5, 0.51, 0.53), 0.0, 0.95)
-    var steel := _mat(Color(0.14, 0.15, 0.18), 0.85, 0.35)
-    var seats := [_mat(Color(0.62, 0.03, 0.02), 0.1, 0.6), _mat(Color(0.03, 0.12, 0.45), 0.1, 0.6)]
-    var crowd := _foliage("crowd")
-    crowd.set_shader_parameter("tile", Vector2(2.6, 1.0))
-    for side in [-1.0, 1.0]:
-        for k in 5:
-            var stand := Node3D.new()
-            add_child(stand)
-            var at := -40.0 + k * 21.0
-            stand.position = _point(at, side * 15.0, 0.0)
-            stand.rotation.y = _yaw(at)
-            for step in 6:
-                var x: float = side * step * 1.1
-                _box(stand, Vector3(x, 0.3 + step * 0.3, 0), Vector3(1.1, 0.6 + step * 0.6, 20.4), concrete)
-                _box(stand, Vector3(x + side * 0.2, 0.75 + step * 0.6, 0), Vector3(0.35, 0.3, 19.6), seats[(k + int(step / 3.0)) % 2])
-                var people := QuadMesh.new()
-                people.size = Vector2(20.0, 0.95)
-                var row := _part(stand, people, Vector3(x - side * 0.1, 1.05 + step * 0.6, 0), crowd)
-                row.rotation.y = -side * PI / 2.0
-                row.scale.x = -1.0 if step % 2 == 0 else 1.0
-            for z in [-10.0, 0.0, 10.0]:
-                _box(stand, Vector3(side * 6.9, 3.8, z), Vector3(0.28, 7.6, 0.28), steel)
-                _box(stand, Vector3(side * 3.4, 7.3, z), Vector3(7.4, 0.14, 0.14), steel)
-            _box(stand, Vector3(side * 3.2, 7.55, 0), Vector3(8.0, 0.14, 20.6), _mat(Color(0.82, 0.84, 0.88), 0.5, 0.35))
-            _box(stand, Vector3(side * -0.8, 7.45, 0), Vector3(0.2, 0.45, 20.6), seats[0])
-            _box(stand, Vector3(side * -0.8, 0.55, 0), Vector3(0.12, 1.1, 20.4), seats[k % 2])
-            var ad := Label3D.new()
-            ad.text = ["FRAGA RACING", "NITRO", "FRAGA MOTORS"][k % 3]
-            ad.font_size = 120
-            ad.pixel_size = 0.007
-            ad.position = Vector3(side * -0.89, 0.55, 0)
-            ad.rotation.y = -side * PI / 2.0
-            stand.add_child(ad)
+    Arena.build(self)
 
-# textura com recorte (folhas, capim, torcida), com mipmaps para não cintilar
 func _foliage(name_value: String) -> ShaderMaterial:
     if not nature.has(name_value):
         var img := (load("res://assets/nature/%s.png" % name_value) as Texture2D).get_image()
@@ -736,8 +724,8 @@ func _ridge(radius: float, low: float, high: float, foot: Color, top: Color, see
             for c in [0, 1, 2, 0, 2, 3]:
                 var p: Vector3 = quad[c]
                 var color := foot.lerp(top, clampf(p.y / high, 0.0, 1.0))
-                if p.y > 105.0:
-                    color = Color(0.85, 0.87, 0.92)
+                if p.y > 128.0:
+                    color = Color(0.6, 0.63, 0.68)
                 st.set_color(color)
                 st.add_vertex(p)
     st.generate_normals()
@@ -1260,6 +1248,22 @@ func _held(id: String) -> bool:
     p.modulate = Color(1.0, 0.45, 0.2) if held else Color.WHITE
     return held
 
+func load_options() -> void:
+    var cfg := ConfigFile.new()
+    cfg.load("user://options.cfg")
+    use_wheel = bool(cfg.get_value("o", "wheel", false))
+    assist = bool(cfg.get_value("o", "assist", false))
+
+func set_option(key: String, on: bool) -> void:
+    if key == "wheel":
+        use_wheel = on
+    else:
+        assist = on
+    var cfg := ConfigFile.new()
+    cfg.set_value("o", "wheel", use_wheel)
+    cfg.set_value("o", "assist", assist)
+    cfg.save("user://options.cfg")
+
 func _start_race() -> void:
     car.show()
     started = true
@@ -1646,18 +1650,24 @@ func _open_multiplayer() -> void:
     lobby.tree_exited.connect(_show_menu)
 
 func _process(delta: float) -> void:
-    var left := _held("left") or Input.is_action_pressed("steer_left")
-    var right := _held("right") or Input.is_action_pressed("steer_right")
+    var left := (not use_wheel and _held("left")) or Input.is_action_pressed("steer_left")
+    var right := (not use_wheel and _held("right")) or Input.is_action_pressed("steer_right")
     var gas := _held("gas") or Input.is_action_pressed("accelerate")
     var brake := _held("brake") or Input.is_action_pressed("brake")
     var v := speed / 3.6
+    var driving := started and not finished and not menu.visible and not is_instance_valid(garage)
+    wheel.visible = driving and use_wheel
+    pads["left"].visible = driving and not use_wheel
+    pads["right"].visible = driving and not use_wheel
     if countdown > -1.0:
         countdown -= delta
     var go := countdown <= 0.0
     gas = gas and go
     if started:
         var input := float(right) - float(left)
-        steer = move_toward(steer, input, (3.0 if input != 0.0 else 5.0) * delta)
+        if use_wheel and absf(wheel.value) > 0.04:
+            input = wheel.value
+        steer = move_toward(steer, input, (9.0 if use_wheel else 3.0 if input != 0.0 else 5.0) * delta)
         drifting = brake and absf(steer) > 0.25 and speed > 60.0 and not finished
         boosting = go and _held("nitro") and nitro > 0.0 and not finished
         if boosting:
@@ -1691,6 +1701,17 @@ func _process(delta: float) -> void:
         turn_limit = move_toward(turn_limit, limit, 0.5 * delta)
         if absf(heading) > turn_limit:
             heading = move_toward(heading, signf(heading) * turn_limit, 1.2 * delta)
+        # assistente, como no F1: segura a curva, freia antes e afasta da barreira
+        if assist and not drifting and not finished:
+            heading += bend * v * 0.45 * delta
+            if absf(input) < 0.1:
+                heading = move_toward(heading, 0.0, 0.9 * delta)
+            if absf(lane) > 5.5 and heading * lane > 0.0:
+                heading = move_toward(heading, -signf(lane) * 0.06, 1.6 * delta)
+            var sharp := maxf(absf(_bend(distance + 20.0)), absf(_bend(distance + 20.0 + speed * 0.3)))
+            var safe := sqrt(110.0 / maxf(sharp, 0.0005)) * 3.6
+            if speed > safe + 15.0:
+                speed = move_toward(speed, safe, 140.0 * delta)
         lane += v * sin(heading) * delta
         distance += v * cos(heading) * delta
         hit_wait -= delta

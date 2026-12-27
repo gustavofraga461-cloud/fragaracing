@@ -119,6 +119,7 @@ func home() -> void:
         block(Rect2(20, 20, 46, 6), Color.WHITE if i == 0 else RED, b)
         label(items[i][0], 26, Vector2(20, 46), b)
         label(items[i][1], 15, Vector2(20, 100), b, Color(0.85, 0.88, 0.96))
+    button("⚙  OPÇÕES", Rect2(v.x - 640, 34, 280, 62), page, options)
     label("Carros: Comrade1280, Han66st e Naudaff3D (CC BY 4.0)", 14, Vector2(36, v.y - 30), page, Color(0.6, 0.65, 0.75))
 
 func draw_map(map: Control, id: int) -> void:
@@ -212,3 +213,20 @@ func start_quick() -> void:
 func start_cup() -> void:
     game.start_championship(cup_laps.duplicate(), level)
     home()
+
+func options() -> void:
+    var v := header("OPÇÕES")
+    label("CONTROLE DE DIREÇÃO", 24, Vector2(36, 150), page, GOLD)
+    choice(Vector2(36, 196), "◀ ▶  SETAS", not game.use_wheel, "wheel", false)
+    choice(Vector2(356, 196), "◎  VOLANTE", game.use_wheel, "wheel", true)
+    label("ASSISTENTE DE CURVA", 24, Vector2(36, 320), page, GOLD)
+    choice(Vector2(36, 366), "LIGADO", game.assist, "assist", true)
+    choice(Vector2(356, 366), "DESLIGADO", not game.assist, "assist", false)
+    label("Ligado: freia antes das curvas, ajuda a virar e afasta da barreira.", 20, Vector2(36, 470), page, Color(0.75, 0.8, 0.92))
+
+func choice(pos: Vector2, text_value: String, on: bool, key: String, state: bool) -> void:
+    button(text_value, Rect2(pos, Vector2(300, 84)), page, pick_option.bind(key, state), RED if on else Color(0.08, 0.1, 0.17))
+
+func pick_option(key: String, state: bool) -> void:
+    game.set_option(key, state)
+    options()
