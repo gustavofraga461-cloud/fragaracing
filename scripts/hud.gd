@@ -216,37 +216,70 @@ func _burst(pos: Vector2, color: Color, amount: int, once: bool) -> CPUParticles
     screen.add_child(p)
     return p
 
-## Fim de uma corrida: faixa quadriculada e tabela de chegada ao lado.
+## Fim de uma corrida: título grande, nomes sobre o pódio e a classificação ao lado.
 func results(order: Array, place: int, next_label: String, action: Callable) -> void:
     var v := _fill_screen()
-    for i in int(v.x / 36.0) + 1:
-        for j in 2:
-            _rect(Rect2(i * 36, j * 18, 36, 18), Color.WHITE if (i + j) % 2 == 0 else Color.BLACK)
-    var card := PanelContainer.new()
-    card.add_theme_stylebox_override("panel", style(Color(0.02, 0.03, 0.06, 0.9), 18))
-    card.position = Vector2(v.x + 20, 60)
-    card.custom_minimum_size = Vector2(430, 0)
-    screen.add_child(card)
+    var gold := Color(1.0, 0.8, 0.15)
+    var medals := [gold, Color(0.78, 0.82, 0.9), Color(0.85, 0.5, 0.22)]
+    for edge in [0.0, v.y - 14.0]:
+        for i in int(v.x / 14.0) + 1:
+            _rect(Rect2(i * 14, edge, 14, 7), Color.WHITE if i % 2 == 0 else Color.BLACK)
+            _rect(Rect2(i * 14, edge + 7, 14, 7), Color.BLACK if i % 2 == 0 else Color.WHITE)
+    var head := PanelContainer.new()
+    head.add_theme_stylebox_override("panel", style(Color(0.02, 0.03, 0.07, 0.88), 18))
+    head.position = Vector2(-520, 30)
+    screen.add_child(head)
+    var title := VBoxContainer.new()
+    head.add_child(title)
+    text("BANDEIRADA FINAL", 20, title, Color(0.65, 0.75, 0.95))
+    text("VITÓRIA!" if place == 1 else "PÓDIO!" if place <= 3 else "%dº LUGAR" % place, 68, title, gold if place <= 3 else Color.WHITE)
+    var total: float = game.race_time
+    text("  SEU TEMPO  %s  " % clock(total), 24, title)
+    head.create_tween().tween_property(head, "position:x", 34.0, 0.5).set_trans(Tween.TRANS_BACK)
+    # nome de cada um bem em cima do próprio carro
+    var spots := [0.0, 4.6, -4.6]
+    var heights := [1.9, 1.3, 0.9]
+    var base: Node3D = game.podium_nodes[0]
+    for i in mini(order.size(), 3):
+        var at: Vector2 = game.camera.unproject_position(base.to_global(Vector3(spots[i], heights[i] + 2.2, 0)))
+        var tag := PanelContainer.new()
+        tag.add_theme_stylebox_override("panel", style(RED if order[i]["me"] else Color(0.02, 0.03, 0.07, 0.9), 12))
+        tag.custom_minimum_size.x = 170
+        tag.position = at - Vector2(85, 40)
+        screen.add_child(tag)
+        text(str(order[i]["name"]), 28, tag, medals[i])
+        tag.modulate.a = 0.0
+        tag.create_tween().tween_property(tag, "modulate:a", 1.0, 0.4).set_delay(0.4 + (2 - i) * 0.4)
     var box := VBoxContainer.new()
-    card.add_child(box)
-    text("BANDEIRADA", 22, box, Color(0.7, 0.8, 0.95))
-    text("VOCÊ VENCEU!" if place == 1 else "%dº LUGAR" % place, 52, box, Color(1, 0.82, 0.15) if place == 1 else Color.WHITE)
+    box.position = Vector2(v.x + 20, 30)
+    box.custom_minimum_size.x = 370
+    box.add_theme_constant_override("separation", 6)
+    screen.add_child(box)
     for i in order.size():
         var row := PanelContainer.new()
-        row.add_theme_stylebox_override("panel", style(RED if order[i]["me"] else Color(0.08, 0.1, 0.17), 6))
+        var look := style(Color(0.8, 0.05, 0.03, 0.95) if order[i]["me"] else Color(0.03, 0.045, 0.09, 0.88), 8)
+        look.set_content_margin_all(9)
+        look.border_width_left = 8
+        look.border_color = medals[i] if i < 3 else Color(0.25, 0.3, 0.42)
+        row.add_theme_stylebox_override("panel", look)
         box.add_child(row)
         var line := HBoxContainer.new()
         row.add_child(line)
-        text("%d" % (i + 1), 20, line).custom_minimum_size.x = 40
-        var n := text(str(order[i]["name"]), 20, line)
+        text("%d" % (i + 1), 22, line, medals[i] if i < 3 else Color.WHITE).custom_minimum_size.x = 44
+        var n := text(str(order[i]["name"]), 22, line)
         n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         n.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
         var time: float = order[i]["time"]
-        var info := "%02d:%05.2f" % [int(time / 60.0), fmod(time, 60.0)] if time > 0.0 else "+%d m" % maxi(int(order[0]["dist"] - order[i]["dist"]), 0)
-        text(info, 20, line)
-    card.create_tween().tween_property(card, "position:x", v.x - 466, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+        text(clock(time) if time > 0.0 else "+%d m" % maxi(int(order[0]["dist"] - order[i]["dist"]), 0), 19, line, Color(0.72, 0.8, 0.95))
+    box.create_tween().tween_property(box, "position:x", v.x - 400.0, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+    if place <= 3:
+        var rain := _burst(Vector2(v.x / 2, -10), gold, 80, false)
+        rain.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+        rain.emission_rect_extents = Vector2(v.x / 2, 4)
+        rain.hue_variation_min = -1.0
+        rain.hue_variation_max = 1.0
     var go_on := button(next_label, screen, action, 360)
-    go_on.position = Vector2(40, v.y - 96)
+    go_on.position = Vector2(40, v.y - 100)
 
 ## Fim do campeonato: tela dourada, troféu e fogos.
 func champion(who: String, points: int, next_label: String, action: Callable) -> void:

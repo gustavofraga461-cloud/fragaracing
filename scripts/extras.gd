@@ -10,6 +10,7 @@ var crowd: AudioStreamPlayer
 var hint: Label
 var step := -1
 var step_time := 0.0
+const Fx := preload("res://scripts/fx.gd")
 
 func _ready() -> void:
     music = player(make_music(), -14.0)
@@ -101,7 +102,7 @@ const CLIMATES := [
     [Color(0.1, 0.36, 0.8), Color(0.72, 0.84, 0.95), Color(1.0, 0.95, 0.86), 1.4, 1.25, 0.0014, Color(0.68, 0.79, 0.92)],
     [Color(0.25, 0.28, 0.34), Color(0.52, 0.56, 0.62), Color(0.75, 0.8, 0.9), 0.55, 1.1, 0.0065, Color(0.5, 0.54, 0.6)],
     [Color(0.03, 0.3, 0.85), Color(0.85, 0.85, 0.8), Color(1.0, 0.9, 0.7), 1.65, 1.2, 0.001, Color(0.85, 0.8, 0.7)],
-    [Color(0.004, 0.008, 0.03), Color(0.05, 0.08, 0.18), Color(0.45, 0.55, 0.9), 0.3, 0.7, 0.002, Color(0.04, 0.06, 0.13)],
+    [Color(0.01, 0.02, 0.08), Color(0.11, 0.17, 0.36), Color(0.6, 0.7, 1.0), 0.75, 1.05, 0.0016, Color(0.09, 0.13, 0.26)],
     [Color(0.1, 0.36, 0.8), Color(0.72, 0.84, 0.95), Color(1.0, 0.95, 0.86), 1.4, 1.25, 0.001, Color(0.68, 0.79, 0.92)],
 ]
 
@@ -117,7 +118,7 @@ func climate(id: int) -> void:
     game.sun.rotation_degrees = Vector3(-18 if id == 0 else -48, -30, 0)
     var env: Environment = game.env
     env.ambient_light_sky_contribution = 0.4
-    env.ambient_light_color = Color(0.56, 0.54, 0.5) if id != 4 else Color(0.2, 0.22, 0.32)
+    env.ambient_light_color = Color(0.56, 0.54, 0.5) if id != 4 else Color(0.45, 0.48, 0.66)
     env.ambient_light_energy = c[4]
     env.fog_density = c[5]
     env.fog_light_color = c[6]
@@ -138,6 +139,23 @@ func _process(delta: float) -> void:
     var cheer := clampf(1.0 - near_start / 150.0, 0.0, 1.0) if racing else 0.0
     crowd.volume_db = linear_to_db(maxf(cheer * 0.7, 0.0001))
     teach(delta, racing)
+    light_cars()
+
+# à noite, todos os carros andam de farol aceso
+func light_cars() -> void:
+    var night: bool = game.track_id == 4 and not is_instance_valid(game.garage)
+    var list: Array = [[game.car, NetworkManager.car_id]]
+    for bot in game.bots:
+        list.append([bot["node"], bot["car"]])
+    for id in game.remote_cars:
+        list.append([game.remote_cars[id], int(NetworkManager.players.get(id, {}).get("car", 0))])
+    for item in list:
+        var node: Node3D = item[0]
+        var lights := node.get_node_or_null("Lights") as Node3D
+        if lights == null and night:
+            lights = Fx.car_lights(node, game.SIZES[item[1]][0])
+        if lights:
+            lights.visible = night
 
 func teach(delta: float, racing: bool) -> void:
     if not racing or game.countdown > 0.0 or NetworkManager.players.size() > 1:

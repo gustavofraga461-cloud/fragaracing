@@ -34,6 +34,7 @@ var sky_mat: ProceduralSkyMaterial
 var extras: Node
 var free_mode := false
 const Arena := preload("res://scripts/arena.gd")
+const Fx := preload("res://scripts/fx.gd")
 var use_wheel := false
 var assist := false
 var wheel: Control
@@ -408,7 +409,12 @@ func _build_world() -> void:
         sign_text.font_size = 160
         sign_text.pixel_size = 0.008
         sign_text.position = Vector3(0, 4.5, 0.4)
+        sign_text.double_sided = false
         arch.add_child(sign_text)
+        var back := sign_text.duplicate() as Label3D
+        back.position = Vector3(0, 4.5, -0.4)
+        back.rotation.y = PI
+        arch.add_child(back)
         for i in 34:
             _box(arch, Vector3(i * 0.5 - 8.25, 6.2, 0), Vector3(0.5, 0.4, 0.3), dark if i % 2 == 0 else light)
         for x in [-8.3, 8.3]:
@@ -762,6 +768,8 @@ func _ads() -> void:
         quad.material = mat
         quad.set_meta("fixed", true)
         _plant(quad, lists[i], 260.0, false)
+    if track_id == 4:
+        Fx.night_track(self)
 
 func _record_file() -> ConfigFile:
     var cfg := ConfigFile.new()
@@ -1429,16 +1437,30 @@ func _build_podium(top: Array) -> void:
     base.position = _point(30.0, 0.0, 0.0)
     base.rotation.y = _yaw(30.0)
     podium_nodes.append(base)
-    var spots := [0.0, -5.0, 5.0]
-    var heights := [1.8, 1.2, 0.8]
-    var medals := [Color(1.0, 0.7, 0.05), Color(0.7, 0.73, 0.8), Color(0.65, 0.33, 0.1)]
+    var spots := [0.0, 4.6, -4.6]
+    var heights := [1.9, 1.3, 0.9]
+    var medals := [Color(1.0, 0.68, 0.05), Color(0.72, 0.76, 0.85), Color(0.72, 0.36, 0.1)]
+    _part(base, _cone(8.4, 8.6, 0.16, 48), Vector3(0, 0.08, 0), _mat(Color(0.02, 0.025, 0.04), 0.8, 0.2))
     for i in mini(top.size(), 3):
-        _box(base, Vector3(spots[i], heights[i] / 2.0, 0), Vector3(4.6, heights[i], 5.0), _mat(medals[i], 0.6, 0.3))
+        var x: float = spots[i]
+        var high: float = heights[i]
+        _part(base, _cone(2.2, 2.2, high, 40), Vector3(x, high / 2.0, 0), _mat(Color(0.05, 0.06, 0.1), 0.8, 0.22))
+        _part(base, _cone(2.28, 2.28, 0.12, 40), Vector3(x, high, 0), _mat(medals[i], 0.9, 0.2))
+        var number := Label3D.new()
+        number.text = str(i + 1)
+        number.font_size = 180
+        number.pixel_size = 0.006
+        number.modulate = medals[i]
+        number.position = Vector3(x, high / 2.0, -2.24)
+        number.rotation.y = PI
+        base.add_child(number)
         var winner := _build_car(int(top[i]["car"]), int(top[i]["color"]))
         base.add_child(winner)
-        winner.position = Vector3(spots[i], heights[i], 0)
-        winner.rotation.y = PI + 0.4
-        winner.create_tween().set_loops().tween_property(winner, "rotation:y", TAU, 9.0).as_relative()
+        winner.position = Vector3(x, high + 0.07, 0)
+        winner.rotation.y = 0.45
+        winner.scale = Vector3.ONE * 0.85
+        winner.create_tween().set_loops().tween_property(winner, "rotation:y", TAU, 10.0).as_relative()
+        Fx.beam(base, Vector3(x, high, 0), medals[i], 2.4)
     camera.fov = 62.0
     camera.position = _point(43.0, 0.0, 4.2)
     camera.look_at(_point(30.0, -3.0, 1.2))
@@ -1572,6 +1594,8 @@ func _champions(ranking: Array) -> void:
     var winner := _build_car(model, color)
     base.add_child(winner)
     winner.position = Vector3(0, 0.5, 0)
+    Fx.beam(base, Vector3(0, 0.5, 0), Color(1.0, 0.92, 0.7), 3.8)
+    Fx.beam(base, Vector3(-4.0, 0.0, 4.0), Color(1.0, 0.75, 0.2), 1.4)
     winner.create_tween().set_loops().tween_property(winner, "rotation:y", TAU, 10.0).as_relative()
     # troféu
     var cup := Node3D.new()
@@ -1773,7 +1797,8 @@ func _process(delta: float) -> void:
     var over := clampf((speed - 330.0) / 170.0, 0.0, 1.0) if started and not finished and podium_nodes.is_empty() and not menu.visible else 0.0
     camera.h_offset = randf_range(-1.0, 1.0) * 0.11 * over
     camera.v_offset = randf_range(-1.0, 1.0) * 0.09 * over
-    camera.fov = lerpf(camera.fov, 68.0 + 22.0 * fast, 4.0 * delta)
+    if podium_nodes.is_empty():
+        camera.fov = lerpf(camera.fov, 68.0 + 22.0 * fast, 4.0 * delta)
     speed_label.modulate = Color.WHITE.lerp(Color(1.0, 0.2, 0.1), clampf((speed - 260.0) / 100.0, 0.0, 1.0))
     _move_remote_cars(delta)
     _update_sounds(delta)
