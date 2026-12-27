@@ -28,7 +28,7 @@ func _ready() -> void:
     drop.material = water
     rain = CPUParticles3D.new()
     rain.mesh = drop
-    rain.amount = 350
+    rain.amount = 100
     rain.lifetime = 0.55
     rain.local_coords = false
     rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
