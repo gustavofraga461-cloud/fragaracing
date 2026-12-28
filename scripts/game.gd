@@ -40,7 +40,7 @@ var assist := false
 var wheel: Control
 var stand_spots: Array = []
 # velocidade máxima, aceleração e aderência de cada carro
-const STATS := [[400, 1.0, 1.0], [410, 1.08, 1.02], [390, 0.95, 1.0], [385, 1.02, 1.08], [370, 1.12, 1.14], [388, 0.93, 0.98], [378, 0.9, 0.9], [372, 0.98, 1.1], [368, 0.86, 0.92], [420, 1.14, 1.05], [430, 1.1, 1.12]]
+const STATS := [[400, 1.0, 1.0], [800, 1.08, 1.02], [390, 0.95, 1.0], [385, 1.02, 1.08], [370, 1.12, 1.14], [388, 0.93, 0.98], [378, 0.9, 0.9], [372, 0.98, 1.1], [368, 0.86, 0.92], [800, 1.14, 1.05], [800, 1.1, 1.12]]
 var lap_clock := 0.0
 var last_lap := 0.0
 var best_lap := 0.0
@@ -1031,7 +1031,7 @@ func _make_engine() -> AudioStreamWAV:
 # o tom sobe dentro de cada marcha e cai na troca
 func _rpm(kmh: float) -> float:
     var gear := mini(int(kmh / 70.0), 5)
-    return 0.8 + (kmh - gear * 70.0) / 70.0 * 0.8 + gear * 0.13
+    return 0.8 + minf((kmh - gear * 70.0) / 70.0, 1.0) * 0.8 + gear * 0.13 + clampf((kmh - 420.0) / 900.0, 0.0, 0.5)
 
 func _car_sound(node: Node3D, kmh: float, on: bool, delta: float) -> void:
     var player := node.get_node_or_null("Engine") as AudioStreamPlayer3D
@@ -1716,11 +1716,11 @@ func _process(delta: float) -> void:
         elif drifting:
             speed = move_toward(speed, 60.0, 55.0 * delta)
         elif finished or brake:
-            speed = move_toward(speed, 0.0, 150.0 * delta)
+            speed = move_toward(speed, 0.0, maxf(150.0, speed * 0.45) * delta)
         elif gas:
             var pull := 62.0 if speed < 120.0 else 36.0 if speed < 230.0 else 20.0 if speed < 320.0 else 12.0
             var top: float = STATS[NetworkManager.car_id][0]
-            speed = move_toward(speed, top, (pull * STATS[NetworkManager.car_id][1] if speed < top else 40.0) * delta)
+            speed = move_toward(speed, top, ((maxf(pull, 45.0) if top > 500.0 and speed > 230.0 else pull) * STATS[NetworkManager.car_id][1] if speed < top else 40.0) * delta)
         else:
             speed = move_toward(speed, 0.0, 28.0 * delta)
         v = speed / 3.6
@@ -1734,6 +1734,7 @@ func _process(delta: float) -> void:
             heading = move_toward(heading, -bend * v * 0.15, 0.22 * delta)
         # o limite muda aos poucos, para o carro não "pular" ao sair do drift
         var limit := 0.8 if drifting else lerpf(0.7, 0.3, clampf(v / 80.0, 0.0, 1.0))
+        limit = minf(limit, 30.0 / maxf(v, 1.0))
         turn_limit = move_toward(turn_limit, limit, 0.5 * delta)
         if absf(heading) > turn_limit:
             heading = move_toward(heading, signf(heading) * turn_limit, 1.2 * delta)
@@ -1804,7 +1805,6 @@ func _process(delta: float) -> void:
     elif started and not menu.visible:
         cam_lane = lerpf(cam_lane, lane, 1.0 - exp(-7.0 * delta))
         camera.position = _point(distance - 5.8, cam_lane * 0.9, 2.4 - 0.35 * fast)
-        camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.035 * fast * fast
     else:
         camera.position = camera.position.lerp(target, 1.0 - exp(-12.0 * delta))
     camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.18 * shake * shake
@@ -1813,8 +1813,8 @@ func _process(delta: float) -> void:
         camera.look_at(look)
     # acima de 330 km/h a tela treme
     var over := clampf((speed - 330.0) / 170.0, 0.0, 1.0) if started and not finished and podium_nodes.is_empty() and not menu.visible else 0.0
-    camera.h_offset = randf_range(-1.0, 1.0) * 0.11 * over
-    camera.v_offset = randf_range(-1.0, 1.0) * 0.09 * over
+    camera.h_offset = 0.0
+    camera.v_offset = 0.0
     if podium_nodes.is_empty():
         camera.fov = lerpf(camera.fov, 68.0 + 22.0 * fast, 4.0 * delta)
     speed_label.modulate = Color.WHITE.lerp(Color(1.0, 0.2, 0.1), clampf((speed - 260.0) / 100.0, 0.0, 1.0))
@@ -1874,7 +1874,7 @@ func _check_cars() -> void:
             else:
                 other["distance"] -= deep_l
                 other["speed"] = minf(theirs, speed * 0.95)
-            speed = minf(speed + diff * 0.2, NITRO_KMH)
+            speed = minf(speed + diff * 0.2, maxf(speed, NITRO_KMH))
         _impact(point, strength)
 
 # os adversários também não se atravessam
