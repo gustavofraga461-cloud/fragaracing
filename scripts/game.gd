@@ -40,7 +40,7 @@ var assist := false
 var wheel: Control
 var stand_spots: Array = []
 # velocidade máxima, aceleração e aderência de cada carro
-const STATS := [[400, 1.0, 1.0], [800, 1.08, 1.02], [390, 0.95, 1.0], [385, 1.02, 1.08], [370, 1.12, 1.14], [388, 0.93, 0.98], [378, 0.9, 0.9], [372, 0.98, 1.1], [368, 0.86, 0.92], [800, 1.14, 1.05], [800, 1.1, 1.12]]
+const STATS := [[350, 1.0, 1.0], [350, 1.08, 1.02], [350, 0.95, 1.0], [350, 1.02, 1.08], [350, 1.12, 1.14], [350, 0.93, 0.98], [350, 0.9, 0.9], [350, 0.98, 1.1], [350, 0.86, 0.92], [350, 1.14, 1.05], [350, 1.1, 1.12]]
 var lap_clock := 0.0
 var last_lap := 0.0
 var best_lap := 0.0
@@ -844,7 +844,7 @@ func _draft(delta: float, gas: bool) -> void:
         if gap > 4.5 and gap < 28.0 and absf(float(other.get("lane", 0.0)) - lane) < 1.7:
             in_draft = true
     if in_draft:
-        speed = minf(speed + 50.0 * delta, maxf(speed, 450.0))
+        speed = minf(speed + 50.0 * delta, maxf(speed, 400.0))
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
     var mi := MeshInstance3D.new()
@@ -1338,7 +1338,7 @@ func _spawn_bots(count: int) -> void:
             mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         add_child(node)
         _tag(node, DRIVERS[i])
-        bots.append({"node": node, "name": DRIVERS[i], "car": model, "color": color, "time": 0.0, "distance": -6.0 - 8.0 * floorf(slot / 2.0), "lane": -3.0 if slot % 2 == 0 else 3.0, "speed": 0.0, "top": [300.0, 355.0, 398.0][bot_level] - i * 6.0})
+        bots.append({"node": node, "name": DRIVERS[i], "car": model, "color": color, "time": 0.0, "distance": -6.0 - 8.0 * floorf(slot / 2.0), "lane": -3.0 if slot % 2 == 0 else 3.0, "speed": 0.0, "top": [290.0, 335.0, 356.0][bot_level] - i * 4.0})
         _place(node, bots[i]["distance"], bots[i]["lane"])
 
 func _tag(node: Node3D, text_value: String) -> void:
@@ -1492,7 +1492,7 @@ func _drive_bots(delta: float) -> void:
         var safe := sqrt(grip / maxf(sharp, 0.0005)) * 3.6
         var goal: float = minf(bot["top"], safe)
         if sharp < 0.0025 and d > 150.0 and absf(_bend(d + 180.0)) < 0.004:
-            goal = minf(bot["top"] + [50.0, 90.0, 110.0][bot_level], NITRO_KMH)
+            goal = minf(bot["top"] + [60.0, 100.0, 140.0][bot_level], NITRO_KMH)
         if d < distance - 60.0:
             goal = minf(goal + 30.0, NITRO_KMH)
         kmh = move_toward(kmh, goal, ([42.0, 58.0, 76.0][bot_level] if goal > kmh else 150.0) * delta)
@@ -1708,7 +1708,7 @@ func _process(delta: float) -> void:
         boosting = go and _held("nitro") and nitro > 0.0 and not finished
         if boosting:
             nitro = maxf(nitro - delta / 3.0, 0.0)
-            speed = move_toward(speed, STATS[NetworkManager.car_id][0] + 100.0, 80.0 * delta)
+            speed = move_toward(speed, NITRO_KMH, 80.0 * delta)
         else:
             nitro = minf(nitro + delta / (4.0 if drifting else 14.0), 1.0)
         if boosting:

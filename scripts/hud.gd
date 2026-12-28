@@ -124,7 +124,7 @@ func _draw() -> void:
     # velocímetro e nitro
     var c := Vector2(v.x / 2, v.y - 78)
     panel(Rect2(c.x - 140, c.y - 52, 280, 116))
-    var ratio: float = game.speed / (game.STATS[NetworkManager.car_id][0] + 100.0)
+    var ratio: float = game.speed / 500.0
     for i in 24:
         var lit := float(i) / 24.0 < ratio
         var col := Color(0.2, 0.9, 0.4) if i < 14 else Color(1, 0.8, 0.1) if i < 19 else RED
