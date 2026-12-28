@@ -49,6 +49,8 @@ var lap_samples: Array = []
 var ghost_samples: Array = []
 var ghost: Node3D
 var in_draft := false
+var record_track := -1
+var new_record := false
 var nature: Dictionary = {}
 const LEAF_SHADER := """
 shader_type spatial;
@@ -776,7 +778,18 @@ func _record_file() -> ConfigFile:
     cfg.load("user://records.cfg")
     return cfg
 
+func _save_record() -> void:
+    if record_track < 0:
+        return
+    var cfg := _record_file()
+    cfg.set_value("track%d" % record_track, "time", best_lap)
+    cfg.set_value("track%d" % record_track, "ghost", ghost_samples)
+    cfg.save("user://records.cfg")
+    record_track = -1
+
 func _load_record() -> void:
+    _save_record()
+    new_record = false
     var cfg := _record_file()
     best_lap = float(cfg.get_value("track%d" % track_id, "time", 0.0))
     ghost_samples = cfg.get_value("track%d" % track_id, "ghost", [])
@@ -802,15 +815,12 @@ func _laps_and_ghost(delta: float) -> void:
         lap_samples.append(Vector2(distance - (lap_number - 1) * LAP, lane))
     if distance >= lap_number * LAP:
         last_lap = lap_clock
+        # na linha de chegada só guarda na memória; o arquivo é salvo ao sair da corrida
         if best_lap <= 0.0 or lap_clock < best_lap:
             best_lap = lap_clock
-            ghost_samples = lap_samples
-            var cfg := _record_file()
-            cfg.set_value("track%d" % track_id, "time", best_lap)
-            cfg.set_value("track%d" % track_id, "ghost", ghost_samples)
-            WorkerThreadPool.add_task(cfg.save.bind("user://records.cfg"))
-            if lap_number < total_laps:
-                _announce_lap("NOVO RECORDE!", Color(0.6, 0.35, 1.0))
+            ghost_samples = lap_samples.duplicate()
+            record_track = track_id
+            new_record = true
         lap_number += 1
         lap_clock = 0.0
         lap_samples = []
@@ -859,7 +869,7 @@ func _make_effects() -> void:
     sparks.emitting = false
     sparks.one_shot = true
     sparks.explosiveness = 0.95
-    sparks.amount = 10
+    sparks.amount = 18
     sparks.lifetime = 0.45
     sparks.direction = Vector3.UP
     sparks.spread = 75.0
@@ -912,7 +922,7 @@ func _make_skids() -> void:
     skids = MultiMesh.new()
     skids.transform_format = MultiMesh.TRANSFORM_3D
     skids.mesh = strip
-    skids.instance_count = 300
+    skids.instance_count = 900
     _clear_skids()
     var node := MultiMeshInstance3D.new()
     node.multimesh = skids
@@ -931,7 +941,7 @@ func _make_skids() -> void:
     smoke = CPUParticles3D.new()
     smoke.mesh = puff
     smoke.emitting = false
-    smoke.amount = 12
+    smoke.amount = 24
     smoke.lifetime = 0.7
     smoke.local_coords = false
     smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -1190,10 +1200,9 @@ func _build_hud() -> void:
 func apply_quality() -> void:
     quality = 2
     var view := get_viewport()
-    # Perfil mais leve para Android: reduz carga de GPU e evita picos de memória.
-    view.scaling_3d_scale = 0.75
-    view.msaa_3d = Viewport.MSAA_DISABLED
-    Engine.max_fps = 45
+    view.scaling_3d_scale = 0.9
+    view.msaa_3d = Viewport.MSAA_2X
+    Engine.max_fps = 60
 
 func _thin(node: MultiMeshInstance3D) -> void:
     node.multimesh.visible_instance_count = int(node.multimesh.instance_count * [0.4, 0.55, 0.7][quality])
@@ -1225,6 +1234,7 @@ func _title(text_value: String, size: int, color: Color, box: Node) -> Label:
     return l
 
 func _show_menu() -> void:
+    _save_record()
     if is_instance_valid(ghost):
         ghost.queue_free()
     car.show()
@@ -1545,6 +1555,7 @@ func _announce_lap(text_value: String, color: Color) -> void:
 
 func _finish() -> void:
     finished = true
+    _save_record()
     for p in pads.values():
         p.hide()
     await get_tree().create_timer(1.2).timeout
@@ -1759,7 +1770,13 @@ func _process(delta: float) -> void:
         if lap > lap_shown and not finished:
             lap_shown = lap
             var last := lap == total_laps
-            _announce_lap("ÚLTIMA VOLTA!" if last else "VOLTA %d/%d" % [lap, total_laps], Color(1.0, 0.82, 0.15) if last else Color.WHITE)
+            var message := "ÚLTIMA VOLTA!" if last else "VOLTA %d" % lap if free_mode else "VOLTA %d/%d" % [lap, total_laps]
+            var tone := Color(1.0, 0.82, 0.15) if last else Color.WHITE
+            if new_record and record_track == track_id:
+                message = "NOVO RECORDE!"
+                tone = Color(0.75, 0.5, 1.0)
+            new_record = false
+            _announce_lap(message, tone)
     slip = lerpf(slip, steer * 0.55 if drifting else 0.0, 1.0 - exp(-4.0 * delta))
     yaw_view = lerpf(yaw_view, -(heading * 1.15 + slip), 1.0 - exp(-12.0 * delta))
     lane_view = lerpf(lane_view, lane, 1.0 - exp(-18.0 * delta))
@@ -1787,7 +1804,7 @@ func _process(delta: float) -> void:
     elif started and not menu.visible:
         cam_lane = lerpf(cam_lane, lane, 1.0 - exp(-7.0 * delta))
         camera.position = _point(distance - 5.8, cam_lane * 0.9, 2.4 - 0.35 * fast)
-        # Mantém a câmera estável mesmo acima de 400 km/h.
+        camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.035 * fast * fast
     else:
         camera.position = camera.position.lerp(target, 1.0 - exp(-12.0 * delta))
     camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.18 * shake * shake
@@ -1796,9 +1813,8 @@ func _process(delta: float) -> void:
         camera.look_at(look)
     # acima de 330 km/h a tela treme
     var over := clampf((speed - 330.0) / 170.0, 0.0, 1.0) if started and not finished and podium_nodes.is_empty() and not menu.visible else 0.0
-    # Sem tremor extra em alta velocidade: evita trabalho visual desnecessário.
-    camera.h_offset = 0.0
-    camera.v_offset = 0.0
+    camera.h_offset = randf_range(-1.0, 1.0) * 0.11 * over
+    camera.v_offset = randf_range(-1.0, 1.0) * 0.09 * over
     if podium_nodes.is_empty():
         camera.fov = lerpf(camera.fov, 68.0 + 22.0 * fast, 4.0 * delta)
     speed_label.modulate = Color.WHITE.lerp(Color(1.0, 0.2, 0.1), clampf((speed - 260.0) / 100.0, 0.0, 1.0))

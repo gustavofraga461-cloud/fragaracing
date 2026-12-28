@@ -143,6 +143,7 @@ func _draw() -> void:
             draw_circle(Vector2(v.x / 2 - 144 + i * 72, v.y * 0.2 + 45), 28, on)
 
 func open_pause() -> void:
+    game._save_record()
     if NetworkManager.players.size() < 2:
         get_tree().paused = true
     var box := page(0.82)
