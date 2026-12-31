@@ -199,9 +199,10 @@ func _ready() -> void:
     NetworkManager.race_started.connect(_on_net_start)
 
 func _load_track(id: int) -> void:
-    if worlds.has(track_id):
+    if worlds.has(track_id) and track_id != id:
         for node in worlds[track_id]:
-            node.visible = false
+            node.queue_free()
+        worlds.erase(track_id)
     track_id = id
     _build_track()
     if extras:
@@ -796,7 +797,7 @@ func _load_record() -> void:
     if is_instance_valid(ghost):
         ghost.queue_free()
     ghost = null
-    if ghost_samples.is_empty() or NetworkManager.players.size() > 1:
+    if true:
         return
     ghost = _build_car(NetworkManager.car_id, 0)
     var glass := StandardMaterial3D.new()
@@ -1200,12 +1201,12 @@ func _build_hud() -> void:
 func apply_quality() -> void:
     quality = 2
     var view := get_viewport()
-    view.scaling_3d_scale = 0.9
-    view.msaa_3d = Viewport.MSAA_2X
+    view.scaling_3d_scale = 0.8
+    view.msaa_3d = Viewport.MSAA_DISABLED
     Engine.max_fps = 60
 
 func _thin(node: MultiMeshInstance3D) -> void:
-    node.multimesh.visible_instance_count = int(node.multimesh.instance_count * [0.4, 0.55, 0.7][quality])
+    node.multimesh.visible_instance_count = int(node.multimesh.instance_count * [0.3, 0.4, 0.5][quality])
 
 func _rename(value: String) -> void:
     var clean := value.strip_edges()
@@ -1786,7 +1787,7 @@ func _process(delta: float) -> void:
     car.rotation.z = lerpf(car.rotation.z, steer * minf(v / 64.0, 1.4) * 0.07, 8.0 * delta)
     _turn_wheels(v, delta)
     _skid(car, started and drifting and not finished)
-    smoke.emitting = started and drifting and not finished
+    smoke.emitting = false
     smoke.position = car.transform * Vector3(0.0, 0.2, 1.5)
     # tranco da batida: a carroceria balança e volta ao normal
     var wobble := sin(Time.get_ticks_msec() / 28.0) * jolt

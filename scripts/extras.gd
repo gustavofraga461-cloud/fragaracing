@@ -134,7 +134,6 @@ func _process(delta: float) -> void:
     rain.emitting = game.track_id == 2 and not is_instance_valid(game.garage)
     rain.position = game.camera.position + Vector3(0, 7, 0) - game.camera.global_basis.z * 8.0
     headlight.visible = false
-    tune(delta, racing)
     var car: Node3D = game.car
     headlight.position = car.position + Vector3(0, 1.1, 0) - car.basis.z * 2.0
     headlight.rotation = Vector3(-0.1, car.rotation.y, 0)
@@ -197,21 +196,3 @@ func teach(delta: float, racing: bool) -> void:
             var cfg := ConfigFile.new()
             cfg.set_value("t", "done", true)
             cfg.save("user://tutorial.cfg")
-
-# ajusta a resolução sozinho, poucas vezes: cada troca pode dar um engasgo
-func tune(delta: float, racing: bool) -> void:
-    if not racing:
-        tune_wait = 3.0
-        slow = 0
-        return
-    tune_wait -= delta
-    if tune_wait > 0.0:
-        return
-    tune_wait = 2.0
-    # só baixa depois de ficar lento duas medições seguidas, e não volta a subir na corrida
-    slow = slow + 1 if Engine.get_frames_per_second() < 45.0 else 0
-    if slow >= 2 and scale_now > 0.7:
-        slow = 0
-        scale_now -= 0.1
-        tune_wait = 8.0
-        get_viewport().scaling_3d_scale = scale_now
