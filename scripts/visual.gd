@@ -28,6 +28,9 @@ var raining := false
 var heat := 0.0
 var slow := 0.0
 var low := false
+var roads := {}
+var sounds := {}
+var engine_done := false
 
 func _ready() -> void:
     var layer := CanvasLayer.new()
@@ -45,12 +48,12 @@ func _ready() -> void:
     add_child(ui)
     var b := Button.new()
     b.text = "CHUVA"
-    b.position = Vector2(590, 100)
+    b.position = Vector2(300, 16)
     b.size = Vector2(100, 44)
     b.focus_mode = Control.FOCUS_NONE
     b.pressed.connect(func(): raining = not raining)
     ui.add_child(b)
-    rain = _particles(700, 0.8, Vector3(0.015, 0.5, 0.015), Color(0.75, 0.82, 0.95, 0.4))
+    rain = _particles(700, 0.8, Vector3(0.008, 0.35, 0.008), Color(0.75, 0.82, 0.95, 0.25))
     rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
     rain.emission_box_extents = Vector3(12, 0.5, 16)
     rain.direction = Vector3.DOWN
@@ -65,6 +68,46 @@ func _ready() -> void:
     spray.initial_velocity_min = 3.0
     spray.initial_velocity_max = 8.0
     spray.gravity = Vector3(0, -9, 0)
+
+    for id in ["rain", "crowd", "tyre"]:
+        var a := AudioStreamPlayer.new()
+        a.stream = _wave(id)
+        a.volume_db = -80.0
+        add_child(a)
+        a.play()
+        sounds[id] = a
+
+# sons gerados em código, em loop de 1 segundo
+func _wave(id: String) -> AudioStreamWAV:
+    var rng := RandomNumberGenerator.new()
+    rng.seed = id.hash()
+    var data := PackedByteArray()
+    data.resize(44100)
+    var low_pass := 0.0
+    for i in 22050:
+        var t := i / 22050.0
+        var v := 0.0
+        if id == "engine":
+            for k in range(1, 10):
+                var gain := 1.6 if k % 3 == 0 else 0.7
+                v += sin(TAU * 110.0 * k * t) * gain / k
+            v *= 0.22 * (0.85 + 0.15 * sin(TAU * 55.0 * t))
+        elif id == "tyre":
+            v = sin(TAU * 900.0 * t + 3.0 * sin(TAU * 37.0 * t)) * 0.25 + rng.randf_range(-0.1, 0.1)
+        else:
+            low_pass = lerpf(low_pass, rng.randf_range(-1.0, 1.0), 0.6 if id == "rain" else 0.08)
+            v = low_pass * (0.4 if id == "rain" else 1.2 + 0.4 * sin(TAU * 3.0 * t))
+        data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32000.0))
+    var w := AudioStreamWAV.new()
+    w.format = AudioStreamWAV.FORMAT_16_BITS
+    w.mix_rate = 22050
+    w.data = data
+    w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+    w.loop_end = 22050
+    return w
+
+func _volume(id: String, level: float) -> void:
+    sounds[id].volume_db = linear_to_db(maxf(level, 0.0001))
 
 func _particles(n: int, life: float, size: Vector3, color: Color) -> CPUParticles3D:
     var p := CPUParticles3D.new()
@@ -138,6 +181,22 @@ func tick(delta: float, braking: bool) -> void:
             d.visible = heat > 0.02
             (d.material_override as StandardMaterial3D).albedo_color.a = heat * 0.9
     var pos := car.global_position
+    var racing: bool = game.started and not game.finished and not game.menu.visible
+    var mine = game.get("my_engine")
+    if not engine_done and mine != null and mine.stream != null:
+        engine_done = true
+        var f1 := _wave("engine")
+        game.engine_sound = f1
+        var was: bool = mine.playing
+        mine.stream = f1
+        if was:
+            mine.play()
+    _volume("rain", 0.5 if raining and racing else 0.0)
+    _volume("tyre", 0.35 if braking and kmh > 80.0 and racing else 0.0)
+    var stand: Vector3 = game._point(200.0, 0.0, 0.0)
+    _volume("crowd", clampf(1.0 - pos.distance_to(stand) / 260.0, 0.0, 1.0) * 0.6 if racing else 0.0)
+    if game.track_id == 4:
+        game.env.ambient_light_energy = 1.7
     rain.emitting = raining
     rain.global_position = pos + Vector3(0, 9, 0)
     spray.emitting = raining and kmh > 30.0
@@ -151,12 +210,16 @@ func tick(delta: float, braking: bool) -> void:
     post.visible = not low and (blur > 0.01 or raining)
     post.material.set_shader_parameter("blur", blur)
     post.material.set_shader_parameter("wet", 1.0 if raining else 0.0)
-    if game.road_mat:
-        game.road_mat.roughness = 0.08 if raining else 0.72
-        game.road_mat.metallic = 0.35 if raining else 0.0
+    var road: StandardMaterial3D = roads.get(game.track_id)
+    if road:
+        road.roughness = 0.3 if raining else 0.72
+        road.metallic = 0.0
 
 # 20 mil torcedores: 2 lados x 10 fileiras x 1000, em blocos para o culling
 func crowd() -> void:
+    roads[game.track_id] = game.road_mat
+    if game.track_id == 4:
+        _night()
     var quad := QuadMesh.new()
     quad.size = Vector2(0.32, 0.65)
     var mat := StandardMaterial3D.new()
@@ -184,3 +247,24 @@ func crowd() -> void:
             node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
             node.visibility_range_end = 220.0
             game.add_child(node)
+
+# noite: asfalto mais claro, faixas menos fortes e poças de luz dos refletores
+func _night() -> void:
+    for node in game.get_children():
+        if node is MeshInstance3D:
+            var m := node.material_override as StandardMaterial3D
+            if m and m.vertex_color_use_as_albedo:
+                m.albedo_color = Color(0.5, 0.5, 0.55)
+    game.road_mat.albedo_color = Color(2.4, 2.4, 2.6)
+    var pool := Fx.flat(13.0, 13.0)
+    pool.material = Fx.glow(Color(1.0, 0.93, 0.78, 0.2))
+    var mm := MultiMesh.new()
+    mm.transform_format = MultiMesh.TRANSFORM_3D
+    mm.mesh = pool
+    mm.instance_count = int(game.LAP / 22.0)
+    for i in mm.instance_count:
+        var side := 3.5 if i % 2 == 0 else -3.5
+        mm.set_instance_transform(i, Transform3D(Basis(), game._point(i * 22.0, side, 0.05)))
+    var node := MultiMeshInstance3D.new()
+    node.multimesh = mm
+    game.add_child(node)
