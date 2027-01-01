@@ -129,6 +129,8 @@ var race_time := 0.0
 var started := false
 var finished := false
 var car: Node3D
+var visual
+var road_mat: StandardMaterial3D
 var camera: Camera3D
 var hud: CanvasLayer
 var menu: Control
@@ -141,6 +143,9 @@ var touches: Dictionary = {}
 var remote_cars: Dictionary = {}
 
 func _ready() -> void:
+    visual = load("res://scripts/visual.gd").new()
+    visual.game = self
+    add_child(visual)
     if NetworkManager.server_mode:
         _build_track()
         NetworkManager.track_len = LAP
@@ -304,7 +309,7 @@ func _texture_road(road: MeshInstance3D) -> void:
     grain.set_color(1, Color(1.45, 1.45, 1.45))
     var img := _noise_image(Vector2i(256, 256), 0.3, grain)
     var bump := img.duplicate() as Image
-    bump.bump_map_to_normal_map(3.0)
+    bump.bump_map_to_normal_map(7.0)
     img.generate_mipmaps()
     bump.generate_mipmaps(true)
     var mat := road.material_override as StandardMaterial3D
@@ -312,6 +317,7 @@ func _texture_road(road: MeshInstance3D) -> void:
     mat.normal_enabled = true
     mat.normal_texture = ImageTexture.create_from_image(bump)
     mat.roughness = 0.72
+    road_mat = mat
 
 func _scatter(mesh: Mesh, mat: Material, list: Array) -> void:
     var mm := MultiMesh.new()
@@ -335,7 +341,7 @@ func _build_base() -> void:
     env.sky = Sky.new()
     env.sky.sky_material = sky_mat
     var puff := Gradient.new()
-    puff.offsets = PackedFloat32Array([0.55, 0.82])
+    puff.offsets = PackedFloat32Array([0.42, 0.9])
     puff.colors = PackedColorArray([Color(0, 0, 0, 0), Color(1, 1, 1, 0.85)])
     sky_mat.sky_cover = ImageTexture.create_from_image(_noise_image(Vector2i(512, 256), 0.012, puff))
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -771,6 +777,7 @@ func _ads() -> void:
         quad.material = mat
         quad.set_meta("fixed", true)
         _plant(quad, lists[i], 260.0, false)
+    visual.crowd()
     if track_id == 4:
         Fx.night_track(self)
 
@@ -1691,6 +1698,7 @@ func _process(delta: float) -> void:
     var right := (not use_wheel and _held("right")) or Input.is_action_pressed("steer_right")
     var gas := _held("gas") or Input.is_action_pressed("accelerate")
     var brake := _held("brake") or Input.is_action_pressed("brake")
+    visual.tick(delta, brake)
     var v := speed / 3.6
     var driving := started and not finished and not menu.visible and not is_instance_valid(garage)
     wheel.visible = driving and use_wheel
