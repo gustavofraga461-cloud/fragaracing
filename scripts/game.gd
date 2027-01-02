@@ -40,7 +40,7 @@ var assist := false
 var wheel: Control
 var stand_spots: Array = []
 # velocidade máxima, aceleração e aderência de cada carro
-const STATS := [[350, 1.0, 1.0], [350, 1.08, 1.02], [350, 0.95, 1.0], [350, 1.02, 1.08], [350, 1.12, 1.14], [350, 0.93, 0.98], [350, 0.9, 0.9], [350, 0.98, 1.1], [350, 0.86, 0.92], [350, 1.14, 1.05], [350, 1.1, 1.12]]
+const STATS := [[350, 1.0, 1.0], [700, 1.08, 1.02], [350, 0.95, 1.0], [350, 1.02, 1.08], [350, 1.12, 1.14], [350, 0.93, 0.98], [350, 0.9, 0.9], [350, 0.98, 1.1], [350, 0.86, 0.92], [700, 1.14, 1.05], [700, 1.1, 1.12]]
 var lap_clock := 0.0
 var last_lap := 0.0
 var best_lap := 0.0
@@ -305,11 +305,11 @@ func _noise_image(size: Vector2i, frequency: float, colors: Gradient) -> Image:
 
 func _texture_road(road: MeshInstance3D) -> void:
     var grain := Gradient.new()
-    grain.set_color(0, Color(0.6, 0.6, 0.6))
-    grain.set_color(1, Color(1.45, 1.45, 1.45))
+    grain.set_color(0, Color(0.82, 0.82, 0.82))
+    grain.set_color(1, Color(1.18, 1.18, 1.18))
     var img := _noise_image(Vector2i(256, 256), 0.3, grain)
     var bump := img.duplicate() as Image
-    bump.bump_map_to_normal_map(7.0)
+    bump.bump_map_to_normal_map(2.0)
     img.generate_mipmaps()
     bump.generate_mipmaps(true)
     var mat := road.material_override as StandardMaterial3D
@@ -1291,6 +1291,9 @@ func set_option(key: String, on: bool) -> void:
     cfg.set_value("o", "assist", assist)
     cfg.save("user://options.cfg")
 
+func top_nitro() -> float:
+    return 900.0 if STATS[NetworkManager.car_id][0] > 500 else NITRO_KMH
+
 func _start_race() -> void:
     car.show()
     started = true
@@ -1717,7 +1720,7 @@ func _process(delta: float) -> void:
         boosting = go and _held("nitro") and nitro > 0.0 and not finished
         if boosting:
             nitro = maxf(nitro - delta / 3.0, 0.0)
-            speed = move_toward(speed, NITRO_KMH, 80.0 * delta)
+            speed = move_toward(speed, top_nitro(), (80.0 if top_nitro() < 600.0 else 130.0) * delta)
         else:
             nitro = minf(nitro + delta / (4.0 if drifting else 14.0), 1.0)
         if boosting:
@@ -1883,7 +1886,7 @@ func _check_cars() -> void:
             else:
                 other["distance"] -= deep_l
                 other["speed"] = minf(theirs, speed * 0.95)
-            speed = minf(speed + diff * 0.2, maxf(speed, NITRO_KMH))
+            speed = minf(speed + diff * 0.2, maxf(speed, top_nitro()))
         _impact(point, strength)
 
 # os adversários também não se atravessam

@@ -101,7 +101,7 @@ func make_music() -> AudioStreamWAV:
 
 # céu superior, horizonte, sol, força do sol, luz ambiente, névoa, cor da névoa
 const CLIMATES := [
-    [Color(0.16, 0.2, 0.5), Color(1.0, 0.55, 0.3), Color(1.0, 0.68, 0.45), 1.3, 1.1, 0.0016, Color(0.9, 0.6, 0.45)],
+    [Color(0.2, 0.4, 0.72), Color(0.98, 0.78, 0.55), Color(1.0, 0.85, 0.66), 1.35, 1.2, 0.0013, Color(0.82, 0.74, 0.66)],
     [Color(0.1, 0.36, 0.8), Color(0.72, 0.84, 0.95), Color(1.0, 0.95, 0.86), 1.4, 1.25, 0.0014, Color(0.68, 0.79, 0.92)],
     [Color(0.25, 0.28, 0.34), Color(0.52, 0.56, 0.62), Color(0.75, 0.8, 0.9), 0.55, 1.1, 0.0065, Color(0.5, 0.54, 0.6)],
     [Color(0.03, 0.3, 0.85), Color(0.85, 0.85, 0.8), Color(1.0, 0.9, 0.7), 1.65, 1.2, 0.001, Color(0.85, 0.8, 0.7)],

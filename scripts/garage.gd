@@ -98,7 +98,7 @@ func refresh() -> void:
     stage.add_child(model)
     title.text = str(NetworkManager.CARS[NetworkManager.car_id][1]).to_upper()
     var stat: Array = game.STATS[NetworkManager.car_id]
-    var values := [0.8, (stat[1] - 0.7) / 0.45, (stat[2] - 0.7) / 0.45]
+    var values := [1.0 if stat[0] > 500 else 0.5, (stat[1] - 0.7) / 0.45, (stat[2] - 0.7) / 0.45]
     for k in bars.size():
         bars[k].size.x = 230.0 * clampf(values[k], 0.1, 1.0)
     var menu: Control = game.menu
